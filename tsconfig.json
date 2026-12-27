@@ -14,7 +14,7 @@
     "noEmit": true,
     "jsx": "react-jsx",
     "paths": {
-      "@spatial-compat/webspatial": ["./packages/webspatial/src/index.ts"]
+      "webspatial-compat": ["./packages/webspatial/src/index.ts"]
     },
     "types": ["vite/client"]
   },

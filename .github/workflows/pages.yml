@@ -16,7 +16,7 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npm run build
-      - run: npm run build -w @spatial-compat/demo
+      - run: npm run build -w webspatial-compat-example-demo
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with: { path: examples/demo/dist }

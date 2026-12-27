@@ -1,4 +1,4 @@
-import { SpatialCompat } from '@spatial-compat/webspatial'
+import { SpatialCompat } from 'webspatial-compat'
 import { recordEvent, recordReport, showReport, showSavedReport } from './report'
 
 // Lets a tester compare settings on a headset, e.g. `?resolution=1.5&ratio=2`.

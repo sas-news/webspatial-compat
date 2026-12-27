@@ -15,6 +15,11 @@ export interface XRSystemLike {
     mode: 'immersive-vr' | 'immersive-ar',
     options: { optionalFeatures: string[] },
   ): Promise<XRSessionLike>
+  /** Puts a button into the browser's own interface; resolves once it is pressed. */
+  offerSession?(
+    mode: 'immersive-vr' | 'immersive-ar',
+    options: { optionalFeatures: string[] },
+  ): Promise<XRSessionLike>
 }
 
 export function currentRealm(): CompatibilityRealm {

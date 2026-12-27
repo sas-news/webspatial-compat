@@ -180,6 +180,7 @@ export class DomScene {
   /** Scrolled without a `scroll` event so far. */
   private readonly untold = new Set<Element>()
   private scrollOffset = ''
+  private strip: HTMLCanvasElement | null = null
   /** Top and bottom edge of the window, for 3D content that scrolls with the page. */
   readonly edges = [new Plane(), new Plane()]
   private fieldText: string | null = null
@@ -453,6 +454,42 @@ export class DomScene {
     }
     texture.needsUpdate = true
     this.surfaces.set(element, { canvas, texture, key, bounds: local })
+  }
+
+  /**
+   * Where the text of a one-line field begins and ends on its plane, read from
+   * its pixels. `area` lies on the plane and starts beside the text.
+   */
+  inkWithin({ layer }: LayerView, area: Rect): [number, number] | null {
+    const surface = this.surfaces.get(layer.element)
+    if (!surface) return null
+    const { canvas, bounds } = surface
+    const scale = canvas.width / bounds.w
+    const left = area.x + (layer.element ? 0 : this.win.scrollX) - bounds.x
+    const top = area.y + (layer.element ? 0 : this.win.scrollY) - bounds.y
+    const width = Math.round(area.w * scale)
+    const height = Math.round(area.h * scale)
+    if (width < 2 || height < 1) return null
+    const strip = this.strip ??= this.win.document.createElement('canvas')
+    strip.width = width
+    strip.height = height
+    const context = strip.getContext('2d', { willReadFrequently: true })!
+    context.drawImage(canvas, left * scale, top * scale, width, height, 0, 0, width, height)
+    const { data } = context.getImageData(0, 0, width, height)
+    let from = width
+    let to = -1
+    for (let y = 0; y < height; y += 1) {
+      const start = y * width * 4
+      for (let x = 1; x < width; x += 1) {
+        const at = start + x * 4
+        let apart = 0
+        for (let i = 0; i < 4; i += 1) apart += Math.abs(data[at + i]! - data[start + i]!)
+        if (apart < 120) continue
+        from = Math.min(from, x)
+        to = Math.max(to, x)
+      }
+    }
+    return to < 0 ? null : [area.x + from / scale, area.x + (to + 1) / scale]
   }
 
   /** Shows the part of a plane that is within the window. */

@@ -1,4 +1,4 @@
-import { withSpatialCompat } from '@spatial-compat/webspatial/next'
+import { withSpatialCompat } from 'webspatial-compat/next'
 
 /** @type {import('next').NextConfig} */
 export default withSpatialCompat({

@@ -9,14 +9,14 @@
     "examples/next-site"
   ],
   "scripts": {
-    "build": "npm run build -w @spatial-compat/webspatial",
+    "build": "npm run build -w webspatial-compat",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:built": "npm run build && node packages/webspatial/tests/verify-built.mjs && node packages/webspatial/tests/verify-built-ssr.mjs",
-    "test:next": "npm run build -w @spatial-compat/webspatial && npm test -w @spatial-compat/next-site-example",
+    "test:next": "npm run build -w webspatial-compat && npm test -w webspatial-compat-example-next",
     "test:watch": "vitest",
-    "test:xr": "npm run build && npm run build -w @spatial-compat/webspatial-site-example && npm run test:xr -w @spatial-compat/webspatial-site-example",
-    "test:demo": "npm run build && npm run build -w @spatial-compat/demo && npm test -w @spatial-compat/demo"
+    "test:xr": "npm run build && npm run build -w webspatial-compat-example-site && npm run test:xr -w webspatial-compat-example-site",
+    "test:demo": "npm run build && npm run build -w webspatial-compat-example-demo && npm test -w webspatial-compat-example-demo"
   },
   "devDependencies": {
     "@playwright/test": "1.66.1",

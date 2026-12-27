@@ -7,11 +7,11 @@ import { FRAMES, SPECIMENS, readLabel, specimen } from './specimens'
 import type { Specimen } from './specimens'
 import { start } from './start'
 
-const REPOSITORY = 'https://github.com/sas-news/spatial-compat'
+const REPOSITORY = 'https://github.com/sas-news/webspatial-compat'
 const GUIDE = `${REPOSITORY}/blob/main/packages/webspatial/README.md`
 
 const CODE = `// vite.config.ts
-import { spatialCompat } from '@spatial-compat/webspatial/vite'
+import { spatialCompat } from 'webspatial-compat/vite'
 
 export default defineConfig({
   plugins: [
@@ -21,7 +21,7 @@ export default defineConfig({
 })
 
 // main.tsx
-import { SpatialCompat } from '@spatial-compat/webspatial'
+import { SpatialCompat } from 'webspatial-compat'
 
 SpatialCompat.initialize({ fallback: 'webxr', showEnterButton: true })`
 
@@ -118,7 +118,7 @@ export function App() {
   return (
     <>
       <header>
-        <strong><img src="./icon.svg" alt="" width="28" height="28" />Spatial Compat</strong>
+        <strong><img src="./icon.svg" alt="" width="28" height="28" />WebSpatial Compat</strong>
         <nav>
           <a href={GUIDE}>Guide</a>
           <a href={REPOSITORY}>GitHub</a>
@@ -130,7 +130,7 @@ export function App() {
           <div className="intro">
             <h1>WebSpatial pages that step out of the screen</h1>
             <p>
-              Spatial Compat gives WebSpatial sites depth, windows and 3D objects on headsets
+              WebSpatial Compat gives WebSpatial sites depth, windows and 3D objects on headsets
               without the WebSpatial Runtime. This cabinet is such a site.
             </p>
             <div className="enter" ref={button} />

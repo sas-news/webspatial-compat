@@ -1,16 +1,16 @@
 {
-  "name": "@spatial-compat/webspatial",
+  "name": "webspatial-compat",
   "version": "0.0.0",
   "description": "Shows WebSpatial sites in space on WebXR headsets without the WebSpatial Runtime",
   "private": true,
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/sas-news/spatial-compat.git",
+    "url": "git+https://github.com/sas-news/webspatial-compat.git",
     "directory": "packages/webspatial"
   },
-  "homepage": "https://sas-news.github.io/spatial-compat/",
-  "bugs": "https://github.com/sas-news/spatial-compat/issues",
+  "homepage": "https://sas-news.github.io/webspatial-compat/",
+  "bugs": "https://github.com/sas-news/webspatial-compat/issues",
   "keywords": [
     "webspatial",
     "webxr",

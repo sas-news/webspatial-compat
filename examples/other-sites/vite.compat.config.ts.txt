@@ -1,7 +1,7 @@
 import base from './vite.config'
 import { mergeConfig, defineConfig } from 'vite'
-import { spatialCompat } from '@spatial-compat/webspatial/vite'
+import { spatialCompat } from 'webspatial-compat/vite'
 import { appendFileSync } from 'node:fs'
 const start = { name: 'compat-start', enforce: 'pre' as const,
-  transform(code: string, id: string) { return /\/src\/main\.[jt]sx?$/.test(id.split('?')[0]) ? { code: `import { SpatialCompat as __SC } from '@spatial-compat/webspatial'\n;(window as any).compatReady = __SC.initialize({ fallback: 'webxr', showEnterButton: true }).then(c => ((window as any).compat = c))\n` + code, map: null } : null } }
+  transform(code: string, id: string) { return /\/src\/main\.[jt]sx?$/.test(id.split('?')[0]) ? { code: `import { SpatialCompat as __SC } from 'webspatial-compat'\n;(window as any).compatReady = __SC.initialize({ fallback: 'webxr', showEnterButton: true }).then(c => ((window as any).compat = c))\n` + code, map: null } : null } }
 export default mergeConfig(base as any, defineConfig({ plugins: [spatialCompat(), start], base: process.env.BASE ?? '/', define: { __XR_ENV_BASE__: JSON.stringify((process.env.BASE ?? '/').replace(/\/$/, '')) }, build: { outDir: 'dist-compat', emptyOutDir: true } }))

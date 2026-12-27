@@ -5,7 +5,7 @@ import { SpatialCompatWebpackPlugin } from './webpack'
 type Config = Record<string, any>
 type ConfigFunction = (phase: string, context: any) => Config | Promise<Config>
 
-const PACKAGE = '@spatial-compat/webspatial'
+const PACKAGE = 'webspatial-compat'
 
 /** The file behind an import of the project, in the only form Turbopack takes: relative to the project. */
 function fileOf(source: string): string {

@@ -99,6 +99,9 @@ async function supportedModes(
   return modes.length ? modes : ['vr']
 }
 
+const SESSION_MODES = { vr: 'immersive-vr', mr: 'immersive-ar' } as const
+const SESSION_FEATURES = { optionalFeatures: ['local-floor', 'hand-tracking'] }
+
 export async function initialize(
   options: SpatialCompatInitializeOptions = {},
 ): Promise<SpatialCompatController> {
@@ -325,6 +328,7 @@ function createController({
       )
     } else {
       setState('ready', 'session-ended')
+      offer()
     }
   }
 
@@ -446,11 +450,37 @@ function createController({
     return false
   }
 
+  /** An `immersive-ar` session can show both the room and a virtual space. */
+  const defaultMode = () => (options.modes ? modes[0]! : modes.includes('mr') ? 'mr' : 'vr')
+
+  /** Lets the browser show a button of its own, beside ours. Not every browser can. */
+  function offer() {
+    if (!options.showEnterButton || !eligible || destroyed || typeof xr?.offerSession !== 'function') return
+    const mode = defaultMode()
+    const accepted = async (session: XRSessionLike) => {
+      const result = attempt ? null : await begin(mode, undefined, () => Promise.resolve(session))
+      // Nothing took the session over.
+      if (!result || (!result.started && result.reason === 'not-eligible')) await session.end()
+    }
+    try {
+      // Rejected when the browser drops the offer; our own button remains.
+      void Promise.resolve(xr.offerSession(SESSION_MODES[mode], SESSION_FEATURES)).then(accepted).catch(() => {})
+    } catch {
+      // Optional.
+    }
+  }
+
   function start(
     { mode: requested }: { mode?: SpatialCompatMode } = {},
   ): Promise<SpatialCompatStartResult> {
-    // An `immersive-ar` session can show both the room and a virtual space.
-    const mode = requested ?? (options.modes ? modes[0]! : modes.includes('mr') ? 'mr' : 'vr')
+    const mode = requested ?? defaultMode()
+    // Deliberately the first asynchronous operation: preserve transient activation.
+    return begin(mode, requested, () => xr!.requestSession(SESSION_MODES[mode], SESSION_FEATURES))
+  }
+
+  function begin(
+    mode: SpatialCompatMode, requested: SpatialCompatMode | undefined, acquire: () => Promise<XRSessionLike>,
+  ): Promise<SpatialCompatStartResult> {
     if (destroyed) {
       return Promise.resolve({ started: false, reason: 'destroyed' })
     }
@@ -486,10 +516,7 @@ function createController({
 
     let request: Promise<XRSessionLike>
     try {
-      // Deliberately the first asynchronous operation: preserve transient activation.
-      request = xr.requestSession(mode === 'mr' ? 'immersive-ar' : 'immersive-vr', {
-        optionalFeatures: ['local-floor', 'hand-tracking'],
-      })
+      request = acquire()
     } catch (error) {
       return Promise.resolve(failRequest(owner, error))
     }
@@ -653,6 +680,7 @@ function createController({
   }
 
   createEnterButton()
+  offer()
 
   return {
     get detection() {

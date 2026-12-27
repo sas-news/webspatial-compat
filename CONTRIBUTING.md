@@ -1,6 +1,6 @@
 # Contributing
 
-Reports from real headsets are the most useful contribution, above all from models other than the Quest 2. Please use the [bug report form](https://github.com/sas-news/spatial-compat/issues/new/choose).
+Reports from real headsets are the most useful contribution, above all from models other than the Quest 2. Please use the [bug report form](https://github.com/sas-news/webspatial-compat/issues/new/choose).
 
 ## Development
 
@@ -19,7 +19,7 @@ npm run test:next     # the Next.js sample, with Turbopack and webpack
 
 `CHROMIUM_PATH` selects another Chromium. `SHOTS=<absolute path>` saves pictures of the scene. An argument selects checks by name: `node examples/webspatial-site/scripts/verify-xr.mjs drag`.
 
-To try a change on a headset, it needs HTTPS or a USB connection with `adb reverse tcp:5173 tcp:5173`, then `npm run dev -w @spatial-compat/demo` and `http://localhost:5173` in the headset's browser.
+To try a change on a headset, it needs HTTPS or a USB connection with `adb reverse tcp:5173 tcp:5173`, then `npm run dev -w webspatial-compat-example-demo` and `http://localhost:5173` in the headset's browser.
 
 ## Layout
 

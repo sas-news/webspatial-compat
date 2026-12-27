@@ -1,4 +1,4 @@
-import type { SpatialCompatDiagnostics } from '@spatial-compat/webspatial'
+import type { SpatialCompatDiagnostics } from 'webspatial-compat'
 
 declare const __BUILD__: string
 const KEY = 'demo:last-session-2'

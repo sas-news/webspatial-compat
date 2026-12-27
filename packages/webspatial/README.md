@@ -1,10 +1,10 @@
-# @spatial-compat/webspatial
+# webspatial-compat
 
 Shows [WebSpatial](https://webspatial.dev) sites in space on XR browsers that have no WebSpatial Runtime, using WebXR. It is meant for any headset whose browser has WebXR; so far it has been tried on a Meta Quest 2. Your components stay as they are.
 
-[日本語](README.ja.md) · [Demo](https://sas-news.github.io/spatial-compat/)
+[日本語](README.ja.md) · [Demo](https://sas-news.github.io/webspatial-compat/)
 
-> **Experimental, and only partly confirmed on a real headset.** See [what was tested](https://github.com/sas-news/spatial-compat/blob/main/docs/testing.md).
+> **Experimental, and only partly confirmed on a real headset.** See [what was tested](https://github.com/sas-news/webspatial-compat/blob/main/docs/testing.md).
 
 ## What happens where
 
@@ -23,16 +23,16 @@ Needs `@webspatial/react-sdk` 1.7+ or 2.x and React 18+. The site must be served
 **Install.** The package is not on npm yet. Build it from source, then install the file in your project:
 
 ```sh
-git clone https://github.com/sas-news/spatial-compat && cd spatial-compat
+git clone https://github.com/sas-news/webspatial-compat && cd webspatial-compat
 npm install && npm run build
-npm pack -w @spatial-compat/webspatial   # writes spatial-compat-webspatial-0.0.0.tgz
-cd ../your-site && npm install ../spatial-compat/spatial-compat-webspatial-0.0.0.tgz
+npm pack -w webspatial-compat   # writes webspatial-compat-0.0.0.tgz
+cd ../your-site && npm install ../webspatial-compat/webspatial-compat-0.0.0.tgz
 ```
 
 **1. Start it** once, in the browser:
 
 ```ts
-import { SpatialCompat } from '@spatial-compat/webspatial'
+import { SpatialCompat } from 'webspatial-compat'
 
 SpatialCompat.initialize({ fallback: 'webxr', showEnterButton: true })
 ```
@@ -43,7 +43,7 @@ SpatialCompat.initialize({ fallback: 'webxr', showEnterButton: true })
 
 ```ts
 import react from '@vitejs/plugin-react'
-import { spatialCompat } from '@spatial-compat/webspatial/vite'
+import { spatialCompat } from 'webspatial-compat/vite'
 
 export default defineConfig({
   plugins: [spatialCompat(), react({ jsxImportSource: '@webspatial/react-sdk' })],
@@ -56,7 +56,7 @@ Works together with the official `@webspatial/vite-plugin`.
 
 ```js
 // next.config.mjs
-import { withSpatialCompat } from '@spatial-compat/webspatial/next'
+import { withSpatialCompat } from 'webspatial-compat/next'
 
 export default withSpatialCompat({ /* your configuration */ })
 ```
@@ -66,7 +66,7 @@ export default withSpatialCompat({ /* your configuration */ })
 ```tsx
 'use client'
 import { useEffect } from 'react'
-import { SpatialCompat } from '@spatial-compat/webspatial'
+import { SpatialCompat } from 'webspatial-compat'
 
 let started = false
 export function StartCompat() {
@@ -88,7 +88,7 @@ export function StartCompat() {
 ### webpack
 
 ```js
-const { SpatialCompatWebpackPlugin } = require('@spatial-compat/webspatial/webpack')
+const { SpatialCompatWebpackPlugin } = require('webspatial-compat/webpack')
 
 module.exports = {
   plugins: [new SpatialCompatWebpackPlugin()],
@@ -126,7 +126,7 @@ Elements with `--xr-back` or `--xr-background-material` in their CSS are found b
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `fallback` | none | Only `'webxr'` turns the package on |
-| `showEnterButton` | `false` | Shows the button |
+| `showEnterButton` | `false` | Shows the button. Browsers with `navigator.xr.offerSession()` are also asked to show one in their own interface |
 | `buttonLabel` | `VR` | Its text |
 | `modes` | none | `['vr']`, `['mr']` or both: one button for each instead of a single one |
 | `root` | `document.body` | Element that receives the button, to place it in your layout |
@@ -154,7 +154,7 @@ Style the button with `button.spatial-compat-button { … }`, or leave out `show
 
 ## Supported parts of WebSpatial
 
-[The full table](https://github.com/sas-news/spatial-compat/blob/main/docs/compatibility.md) says how each was checked.
+[The full table](https://github.com/sas-news/webspatial-compat/blob/main/docs/compatibility.md) says how each was checked.
 
 - `enable-xr` in all its forms, `--xr-back`, `--xr-depth`, 3D `transform`
 - `onSpatialTap`, `onSpatialDrag*`, `onSpatialRotate*`, `onSpatialMagnify*`
@@ -168,7 +168,7 @@ Missing: `useAnimation` and `useEntityAnimation` (`xr-animation` is ignored), `w
 
 ## Limitations
 
-The most important ones; [the full list](https://github.com/sas-news/spatial-compat/blob/main/docs/limitations.md):
+The most important ones; [the full list](https://github.com/sas-news/webspatial-compat/blob/main/docs/limitations.md):
 
 - Pages of another origin cannot be shown; images, fonts and videos need CORS. The CSP must allow `data:` in `img-src`.
 - Changes of the page are painted as images, so animations and videos are less smooth, and heavy pages are slow.

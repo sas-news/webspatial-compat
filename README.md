@@ -1,8 +1,8 @@
-# Spatial Compat
+# WebSpatial Compat
 
 Shows [WebSpatial](https://webspatial.dev) sites in space on headsets that have WebXR but no WebSpatial Runtime. It is meant for any headset whose browser has WebXR; so far it has been tried on a Meta Quest 2.
 
-[**Demo**](https://sas-news.github.io/spatial-compat/) · [**Guide**](packages/webspatial/README.md) · [日本語](README.ja.md)
+[**Demo**](https://sas-news.github.io/webspatial-compat/) · [**Guide**](packages/webspatial/README.md) · [日本語](README.ja.md)
 
 ![The demo in an emulated headset: a page with an amethyst standing in front of it, on an added backdrop](docs/images/demo.png)
 
@@ -16,7 +16,7 @@ Browsers without WebXR, and headsets that have the official Runtime, are left al
 
 ```ts
 // vite.config.ts
-import { spatialCompat } from '@spatial-compat/webspatial/vite'
+import { spatialCompat } from 'webspatial-compat/vite'
 
 export default defineConfig({
   plugins: [spatialCompat(), react({ jsxImportSource: '@webspatial/react-sdk' })],
@@ -24,7 +24,7 @@ export default defineConfig({
 ```
 
 ```ts
-import { SpatialCompat } from '@spatial-compat/webspatial'
+import { SpatialCompat } from 'webspatial-compat'
 
 SpatialCompat.initialize({ fallback: 'webxr', showEnterButton: true })
 ```

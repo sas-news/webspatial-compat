@@ -914,7 +914,7 @@ const checks = {
       await page.goto(site.url)
       await page.waitForSelector('[data-spatial-compat-enter]')
       await page.click('#count')
-      await page.evaluate(() => { window[Symbol.for('@spatial-compat/webspatial/registry')].toldFlat = true })
+      await page.evaluate(() => { window[Symbol.for('webspatial-compat/registry')].toldFlat = true })
       const url = page.url()
       await enter(page)
       await page.waitForFunction(() => window.compat.getScenes()[1]?.visible, null, { timeout: 15000 })

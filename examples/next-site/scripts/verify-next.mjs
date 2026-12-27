@@ -61,7 +61,7 @@ async function verify(bundler, port) {
         await enter(page)
         await settle(page, 25)
         const registered = await page.evaluate(() => {
-          const { elements } = window[Symbol.for('@spatial-compat/webspatial/registry')]
+          const { elements } = window[Symbol.for('webspatial-compat/registry')]
           return ['server', 'client', 'styled', 'reality', 'model'].filter(id => elements.has(document.getElementById(id)))
         })
         assert.deepEqual(registered, ['server', 'client', 'styled', 'reality', 'model'])

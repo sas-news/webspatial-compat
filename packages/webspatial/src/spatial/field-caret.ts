@@ -1,5 +1,6 @@
 import { DoubleSide, Mesh, MeshBasicMaterial, PlaneGeometry } from 'three'
 import type { DomScene } from './dom-scene'
+import type { LayerView } from './dom-scene'
 import { fieldScroll } from './field-writer'
 import { OWN_UI } from './snapshot'
 import type { TextEditor } from './text-editor'
@@ -10,6 +11,8 @@ const COPIED = [
   'textTransform', 'textIndent', 'textAlign', 'direction', 'tabSize',
 ] as const
 const BLINK = 530
+/** Letters begin and end a little inside their advance width, in CSS px. */
+const BEARING = 3
 
 /** Relative to the field's border box, in CSS px. */
 interface Place {
@@ -164,8 +167,10 @@ export class FieldCaret {
   private shown = { value: '', offset: -1, captures: -1 }
   private since = 0
   private found = false
+  /** From measured to painted positions: `x * scale + shift`. */
+  private fit = { scale: 1, shift: 0 }
 
-  constructor() {
+  constructor(private readonly log: (text: string) => void = () => {}) {
     this.mesh.visible = false
     this.mesh.raycast = () => {}
   }
@@ -194,9 +199,42 @@ export class FieldCaret {
     const box = this.boxOn(dom, editor.field)
     if (!box) return null
     const point = box.view.layer.live.inverse().transformPoint(at)
+    const x = point.x - box.x + (fieldScroll.get(editor.field) ?? 0)
     return this.follow(editor).offsetAt(
-      editor.value, point.x - box.x + (fieldScroll.get(editor.field) ?? 0), point.y - box.y,
+      editor.value, (x - this.fit.shift) / this.fit.scale, point.y - box.y,
     )
+  }
+
+  /**
+   * The page's image can set text wider or narrower than the page itself, so the
+   * measured positions are fitted to the letters that are really there.
+   */
+  private fitTo(dom: DomScene, view: LayerView, text: FieldText, value: string, x: number, y: number) {
+    const { edges, field } = text
+    const shown = value.trim()
+    // Text that was scrolled is cut off; the last fit is the best there is.
+    if (!edges || !shown || fieldScroll.get(field)) return
+    const first = value.indexOf(shown)
+    const start = text.placeOf(first)
+    const end = text.placeOf(first + shown.length)
+    if (!start || !end || end.x > edges[1]) return
+    const margin = Math.min(2, edges[0] - field.clientLeft)
+    const ink = dom.inkWithin(view, {
+      x: x + edges[0] - margin, y: y + start.y, w: edges[1] - edges[0] + margin, h: start.height,
+    })
+    if (!ink) return
+    const [from, to] = [ink[0] - x, ink[1] - x]
+    let fit = { scale: 1, shift: 0 }
+    if (Math.abs(from - start.x) > BEARING || Math.abs(to - end.x) > BEARING) {
+      const scale = (to - from + 2) / (end.x - start.x)
+      // Anything else is not the text, but e.g. a picture in the field.
+      if (!(scale > 0.4 && scale < 2.5)) return
+      fit = { scale, shift: from - 1 - start.x * scale }
+    }
+    if (Math.abs(fit.scale - this.fit.scale) > 0.02) {
+      this.log(`text cursor fitted: measured ${start.x.toFixed()} to ${end.x.toFixed()}, painted ${from.toFixed()} to ${to.toFixed()}`)
+    }
+    this.fit = fit
   }
 
   /** Every frame; measures only after a change. */
@@ -227,15 +265,23 @@ export class FieldCaret {
     const { mesh } = this
     const { field } = editor
     const text = this.follow(editor, value)
-    const place = text.placeOf(offset)
     const box = this.boxOn(dom, field)
-    if (!place || !box) return false
+    if (!box) return false
     const { view } = box
+    if (dom.paintedField?.field === field && dom.paintedField.text === value) {
+      this.fitTo(dom, view, text, value, box.x, box.y)
+    }
+    const fitted = (at: number) => {
+      const found = text.placeOf(at)
+      return found && { ...found, x: found.x * this.fit.scale + this.fit.shift }
+    }
+    const place = fitted(offset)
+    if (!place) return false
     let scroll = 0
     if (text.edges) {
       const [left, right] = text.edges
       const before = fieldScroll.get(field) ?? 0
-      const end = text.placeOf(value.length)?.x ?? place.x
+      const end = fitted(value.length)?.x ?? place.x
       scroll = Math.min(before, Math.max(0, end + 2 - right))
       scroll = Math.max(0, Math.min(Math.max(scroll, place.x + 2 - right), place.x - left))
       if (Math.abs(scroll - before) > 0.5) {
@@ -267,6 +313,7 @@ export class FieldCaret {
     this.text?.dispose()
     this.text = null
     this.shown = { value: '', offset: -1, captures: -1 }
+    this.fit = { scale: 1, shift: 0 }
     this.found = this.mesh.visible = false
     this.mesh.removeFromParent()
   }

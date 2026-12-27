@@ -1,8 +1,8 @@
-# Spatial Compat
+# WebSpatial Compat
 
 WebXRはあるがWebSpatial Runtimeのないヘッドセットで、[WebSpatial](https://webspatial.dev)のサイトを立体表示します。WebXRに対応したすべてのヘッドセットを目標にしています。実機で試したのは、今のところMeta Quest 2だけです。
 
-[**デモ**](https://sas-news.github.io/spatial-compat/)（英語） · [**使い方**](packages/webspatial/README.ja.md) · [English](README.md)
+[**デモ**](https://sas-news.github.io/webspatial-compat/)（英語） · [**使い方**](packages/webspatial/README.ja.md) · [English](README.md)
 
 サイトにこのパッケージを加えると、そのブラウザにボタンが1つ出ます。押すと、`enable-xr`を付けた要素が奥行きのある面に、`<Model>`と`<Reality>`が3Dになり、リンクは別のウィンドウで開きます。操作は元のページへ届くので、サイトのコードはそのままで動きます。
 

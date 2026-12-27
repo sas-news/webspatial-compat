@@ -1,5 +1,5 @@
 {
-  "name": "@spatial-compat/demo",
+  "name": "webspatial-compat-example-demo",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@fontsource-variable/familjen-grotesk": "^5.2.0",
-    "@spatial-compat/webspatial": "0.0.0",
+    "webspatial-compat": "0.0.0",
     "@webspatial/core-sdk": "^2.0.0",
     "@webspatial/react-sdk": "^2.0.0",
     "react": "^19.3.1",

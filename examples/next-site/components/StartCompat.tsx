@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect } from 'react'
-import { SpatialCompat } from '@spatial-compat/webspatial'
+import { SpatialCompat } from 'webspatial-compat'
 
 type Controller = Awaited<ReturnType<typeof SpatialCompat.initialize>>
 declare global {

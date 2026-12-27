@@ -115,7 +115,7 @@ export interface SpatialRegistry {
   version: number
 }
 
-const KEY = Symbol.for('@spatial-compat/webspatial/registry')
+const KEY = Symbol.for('webspatial-compat/registry')
 
 export function getRegistry(target: object): SpatialRegistry {
   const holder = target as Record<symbol, SpatialRegistry | undefined>

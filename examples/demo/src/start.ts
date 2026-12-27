@@ -1,4 +1,4 @@
-import { SpatialCompat } from '@spatial-compat/webspatial'
+import { SpatialCompat } from 'webspatial-compat'
 
 declare global {
   interface Window {

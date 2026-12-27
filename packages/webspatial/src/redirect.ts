@@ -16,5 +16,5 @@ export function redirectPath(source: string, importer: string | undefined, own: 
 
 export function redirect(source: string, importer: string | undefined, own: string): string | null {
   const path = redirectPath(source, importer, own)
-  return path && `@spatial-compat/webspatial/${path}`
+  return path && `webspatial-compat/${path}`
 }

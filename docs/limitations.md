@@ -21,6 +21,7 @@
 - Dragging does not scroll from sliders, text fields, or elements whose `touch-action` forbids it.
 - Only the page itself has a scrollbar in space, not scrolling areas within it.
 - Back and forward need the browser's Navigation API. Without it, only links opened in the session can be gone back from.
+- Pages of other sites cannot be shown in space. Their links ask whether to leave VR and open them in the browser.
 - After following a link in the session, the browser goes to that page when the session ends.
 
 ## Performance

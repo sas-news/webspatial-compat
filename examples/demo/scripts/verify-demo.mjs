@@ -105,6 +105,47 @@ const checks = {
     const shown = selector => page.frameLocator('iframe[data-spatial-compat-scene]').locator(selector).isVisible()
     assert.deepEqual([await shown('.still'), await shown('.hint.flat')], [false, false])
   },
+
+  async 'space: a link to another site asks, then leaves for it'({ page }) {
+    await page.route('https://github.com/**', route => route.fulfill({ contentType: 'text/html', body: '<title>elsewhere</title>' }))
+    await page.goto(site.url)
+    await enter(page)
+    await settle(page, 15)
+    /** Presses the notice, which stands between the head and the window. */
+    const answer = async (x, y) => {
+      await page.evaluate(([x, y]) => {
+        const { right } = window.xrDevice.controllers
+        const { position: eye } = window.xrDevice
+        const [px, py, pz] = window.compat.getScenes()[0].position
+        const way = [px - eye.x, py - eye.y, pz - eye.z]
+        const length = Math.hypot(...way)
+        const distance = Math.min(0.8, length * 0.7)
+        right.position.set(eye.x + (x - 0.5) * 0.5, eye.y + (way[1] / length) * distance + (0.5 - y) * 0.21, eye.z + (way[2] / length) * distance + 0.2)
+        right.quaternion.set(0, 0, 0, 1)
+      }, [x, y])
+      await settle(page, 3)
+      await shot(page, 'space-leave')
+      await trigger(page, 1)
+      await settle(page, 2)
+      await trigger(page, 0)
+      await settle(page)
+    }
+    const link = 'nav a:last-child'
+    await click(page, link)
+    await answer(0.8, 0.72)
+    assert.equal(await page.evaluate(() => window.compat.getState().status), 'active')
+    await click(page, link)
+    await answer(0.3, 0.72)
+    await page.waitForURL('https://github.com/**')
+  },
+
+  async "space: the browser's own button enters"({ page }) {
+    await page.goto(site.url)
+    await page.waitForFunction(() => window.compat)
+    await settle(page)
+    await page.evaluate(() => window.xrDevice.grantOfferedSession())
+    await page.waitForFunction(() => window.compat.getState().status === 'active')
+  },
 }
 
 const wanted = process.argv[2] ?? ''

@@ -17,7 +17,7 @@ The official native bridge, user agent and globals are never imitated.
 
 ## Bundlers
 
-The site keeps importing `@webspatial/react-sdk`. A plugin points those imports at `@spatial-compat/webspatial/react`, which re-exports the SDK with some parts replaced. Imports from inside the SDK and from this package still reach the original, through `#official/…` in `package.json`.
+The site keeps importing `@webspatial/react-sdk`. A plugin points those imports at `webspatial-compat/react`, which re-exports the SDK with some parts replaced. Imports from inside the SDK and from this package still reach the original, through `#official/…` in `package.json`.
 
 ## Units
 

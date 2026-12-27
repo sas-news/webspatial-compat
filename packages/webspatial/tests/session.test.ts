@@ -831,3 +831,50 @@ describe('runtime ready lifecycle', () => {
     expect(controller.getState().status).toBe('active')
   })
 })
+
+describe('the button of the browser itself', () => {
+  async function offered(options: SpatialCompatInitializeOptions = {}) {
+    const offers: ReturnType<typeof deferred<FakeSession>>[] = []
+    const offerSession = vi.fn(() => {
+      const offer = deferred<FakeSession>()
+      offers.push(offer)
+      return offer.promise
+    })
+    const requestSession = vi.fn(() => Promise.resolve(new FakeSession()))
+    const env = makeRealm({
+      userAgent: QUEST_UA,
+      xr: { isSessionSupported: () => Promise.resolve(true), requestSession, offerSession } as never,
+    })
+    const { SpatialCompat } = await loadEntry()
+    const controller = await SpatialCompat.initialize({
+      fallback: 'webxr', showEnterButton: true, realm: env.realm, ...options,
+    })
+    return { controller, offers, offerSession, requestSession }
+  }
+
+  it('starts the session it was pressed for, and is offered again afterwards', async () => {
+    const { controller, offers, offerSession, requestSession } = await offered()
+    expect(offerSession).toHaveBeenCalledTimes(1)
+    const session = new FakeSession()
+    offers[0]!.resolve(session)
+    await vi.waitFor(() => expect(controller.getState().status).toBe('active'))
+    expect(requestSession).not.toHaveBeenCalled()
+    session.dispatch('end')
+    expect(controller.getState().status).toBe('ready')
+    expect(offerSession).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not disturb a session that is already running', async () => {
+    const { controller, offers } = await offered()
+    await controller.start()
+    const late = new FakeSession()
+    offers[0]!.resolve(late)
+    await vi.waitFor(() => expect(late.end).toHaveBeenCalled())
+    expect(controller.getState().status).toBe('active')
+  })
+
+  it('is left out with the enter button', async () => {
+    const { offerSession } = await offered({ showEnterButton: false })
+    expect(offerSession).not.toHaveBeenCalled()
+  })
+})

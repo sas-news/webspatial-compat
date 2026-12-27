@@ -48,6 +48,8 @@ import type {
 } from './registry'
 import { pageScroll, viewportSize } from './layers'
 import { FieldCaret } from './field-caret'
+import { LeaveNotice } from './leave-notice'
+import type { NoticeAction } from './leave-notice'
 import { SceneKeyboard } from './scene-keyboard'
 import { OWN_UI } from './snapshot'
 import { TextEditor } from './text-editor'
@@ -177,6 +179,8 @@ interface Input {
   typing: boolean
   /** Pointing at the bar that carries the keyboard. */
   onKeyboardBar: boolean
+  /** Pointing at the question about leaving. */
+  notice: NoticeAction | null
   /** Carrying the keyboard. */
   carry: { distance: number; offset: Vector3 } | null
   gesture: Gesture | null
@@ -381,7 +385,11 @@ export function createWebXrRuntime(
   let textInput: TextInput | null = null
   const keyboard = new SceneKeyboard(mainWindow.document, () => closeKeyboard(),
     options.rememberPlacement === false ? null : recall(mainWindow, 'keyboard'))
-  const caret = new FieldCaret()
+  const caret = new FieldCaret(log)
+  const notice = new LeaveNotice(mainWindow.document)
+  world.add(notice.mesh)
+  /** The other site the visitor chose to leave for. */
+  let outside: string | null = null
   world.add(keyboard.group)
   const visuals = new PointerVisuals()
 
@@ -403,7 +411,7 @@ export function createWebXrRuntime(
       setPressed, grip, hand, releaseVisuals,
       pointer: new DomPointer(POINTER_ID_BASE + index, index === 0, report, (field, at) => openKeyboard(field, false, at)),
       layerHit: null, entityHit: null, chromeHit: null, onKeyboard: false, typing: false,
-      onKeyboardBar: false, carry: null,
+      onKeyboardBar: false, carry: null, notice: null,
       gesture: null, grab: null, slide: null,
       pressing: false,
     }
@@ -714,6 +722,15 @@ export function createWebXrRuntime(
     }
   }
 
+  /** Pages of other sites cannot be read, so they open in the browser instead. */
+  function askToLeave(from: Window, url: URL) {
+    if (!/^https?:$/.test(url.protocol)) return
+    const { holder } = windows.find(({ win }) => win === from) ?? primary
+    closeKeyboard()
+    notice.show(url, head, holder.position)
+    log('asked about leaving for another site')
+  }
+
   /** Opens a same-origin page as an additional, independently running scene. */
   function openScene(
     opener: Window, url: string, name: string, replaces?: SceneWindow,
@@ -721,6 +738,7 @@ export function createWebXrRuntime(
     const address = new URL(url || 'about:blank', opener.document.baseURI)
     if (address.protocol !== 'about:' && address.origin !== mainWindow.location.origin) {
       report('cross-origin-scene-unsupported', `Browsers do not let a page read ${address.origin}; it cannot be shown as a spatial scene`)
+      askToLeave(opener, address)
       return null
     }
     const named = name && name !== '_blank' ? windows.find(w => w.name === name) : undefined
@@ -791,6 +809,7 @@ export function createWebXrRuntime(
   function navigate(target: SceneWindow, url: URL): boolean {
     if (url.origin !== mainWindow.location.origin) {
       report('cross-origin-scene-unsupported', `Navigation to ${url.origin} is not possible inside the spatial scene`)
+      askToLeave(target.win, url)
       return true
     }
     if (target.frame) return false // An iframe can navigate on its own.
@@ -1156,6 +1175,7 @@ export function createWebXrRuntime(
     pick(input)
     input.setPressed(true)
     input.pressing = true
+    if (input.notice) return
     if (input.onKeyboard) {
       input.typing = true
       keyboard.press(handOf(input))
@@ -1244,6 +1264,16 @@ export function createWebXrRuntime(
   }
 
   function completePress(input: Input) {
+    if (input.notice && !input.gesture) {
+      if (input.notice === 'none') return
+      const { url } = notice
+      notice.hide()
+      if (input.notice === 'leave' && url) {
+        outside = url.href
+        setTimeout(() => void session.end().catch(() => {}), 0)
+      }
+      return
+    }
     if (input.grab) {
       endGrab(input)
       return
@@ -1295,7 +1325,7 @@ export function createWebXrRuntime(
   let floor = false
 
   function onSqueezeStart(input: Input) {
-    if (!interactive() || input.slide) return
+    if (!interactive() || input.slide || input.notice) return
     if (input.onKeyboard || input.onKeyboardBar) {
       carryKeyboard(input)
       return
@@ -1357,6 +1387,15 @@ export function createWebXrRuntime(
 
   /** Finds what the ray points at and moves the DOM pointer there. */
   function pick(input: Input) {
+    const asked = input.gesture || input.typing ? null : notice.hit(input.ray)
+    input.notice = asked?.action ?? null
+    if (asked) {
+      input.chromeHit = input.entityHit = input.layerHit = null
+      input.onKeyboard = input.onKeyboardBar = false
+      if (input.pointer.move(null, null)) updateActiveStates()
+      showPointer(input, asked.distance)
+      return
+    }
     const chrome = pickChrome(input)
     const entity = content.hit(input.ray)
     let layerHit: LayerHit | null = null
@@ -1675,6 +1714,8 @@ export function createWebXrRuntime(
       if (holder.visible) dom?.textures.forEach(upload)
     }
     if (keyboard.editor) upload(keyboard.texture)
+    notice.point(inputs.map(input => input.notice).find(action => action && action !== 'none') ?? 'none')
+    if (notice.mesh.visible) upload(notice.texture)
     Object.values(icons).forEach(upload)
     content.uploadNext(upload)
     renderer.render(world, camera)
@@ -1728,8 +1769,9 @@ export function createWebXrRuntime(
     attempt(closeKeyboard)
     attempt(() => keyboard.dispose())
     attempt(() => caret.dispose())
+    attempt(() => notice.dispose())
     for (const undo of unlisten) attempt(undo)
-    const destination = primary === mainScene ? null : primary.win.location.href
+    const destination = outside ?? (primary === mainScene ? null : primary.win.location.href)
     for (const target of [...windows]) attempt(() => destroyWindow(target))
     attempt(() => content.dispose())
     attempt(() => {

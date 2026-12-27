@@ -25,7 +25,7 @@ export function spatialCompat(): SpatialCompatVitePlugin {
         // Pre-bundling would resolve the SDK before this plugin sees the import,
         // and would duplicate the React modules the wrapper depends on.
         optimizeDeps: {
-          exclude: ['@webspatial/react-sdk', '@webspatial/core-sdk', '@spatial-compat/webspatial'],
+          exclude: ['@webspatial/react-sdk', '@webspatial/core-sdk', 'webspatial-compat'],
           include: ['react', 'react-dom', 'react/jsx-runtime', 'react/jsx-dev-runtime'],
         },
         resolve: { dedupe: ['react', 'react-dom'] },

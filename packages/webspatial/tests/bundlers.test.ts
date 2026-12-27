@@ -19,9 +19,9 @@ function request(source: string, issuer = '/app/page.tsx') {
 }
 
 it('redirects imports of the SDK in webpack', () => {
-  expect(request('@webspatial/react-sdk')).toBe('@spatial-compat/webspatial/react')
-  expect(request('@webspatial/react-sdk/jsx-runtime')).toBe('@spatial-compat/webspatial/react/jsx-runtime')
-  expect(request('@webspatial/core-sdk')).toBe('@spatial-compat/webspatial/core-sdk')
+  expect(request('@webspatial/react-sdk')).toBe('webspatial-compat/react')
+  expect(request('@webspatial/react-sdk/jsx-runtime')).toBe('webspatial-compat/react/jsx-runtime')
+  expect(request('@webspatial/core-sdk')).toBe('webspatial-compat/core-sdk')
   expect(request('@webspatial/core-sdk', '/app/node_modules/@webspatial/react-sdk/dist/index.js')).toBe('@webspatial/core-sdk')
   expect(request('react')).toBe('react')
 })
@@ -36,7 +36,7 @@ it('keeps what the configuration of Next.js already has', () => {
   })
   expect(config.basePath).toBe('/x')
   expect(config.transpilePackages).toEqual(['other', '@webspatial/react-sdk'])
-  expect(config.turbopack.resolveAlias).toMatchObject({ a: 'b', '@webspatial/react-sdk': '@spatial-compat/webspatial/react' })
+  expect(config.turbopack.resolveAlias).toMatchObject({ a: 'b', '@webspatial/react-sdk': 'webspatial-compat/react' })
   expect(config.turbopack.rules['*.svg']).toBe(own)
   expect(config.turbopack.rules['*.{js,jsx,mjs,ts,tsx}']).toHaveLength(2)
   expect(config.webpack({}, {}).plugins).toEqual(['own', expect.any(SpatialCompatWebpackPlugin)])
@@ -50,5 +50,5 @@ it('accepts a configuration function', async () => {
 
 it('rewrites only imports of the core SDK', () => {
   expect(loader(`import { Spatial } from '@webspatial/core-sdk'\nimport x from "@webspatial/core-sdk/runtime"`))
-    .toBe(`import { Spatial } from '@spatial-compat/webspatial/core-sdk'\nimport x from "@webspatial/core-sdk/runtime"`)
+    .toBe(`import { Spatial } from 'webspatial-compat/core-sdk'\nimport x from "@webspatial/core-sdk/runtime"`)
 })

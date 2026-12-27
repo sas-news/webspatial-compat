@@ -3,7 +3,7 @@ import { officialRuntimeInCharge } from './detect'
 import { takeMarkers } from './markers'
 import { withSpatialRegistration } from './spatialized'
 
-const PRIMITIVE = Symbol.for('@spatial-compat/webspatial/primitive')
+const PRIMITIVE = Symbol.for('webspatial-compat/primitive')
 
 /** Components that handle `enable-xr` themselves (Model, Reality). */
 export function markPrimitive<T extends object>(component: T): T {

@@ -1,10 +1,10 @@
-# @spatial-compat/webspatial
+# webspatial-compat
 
 [English](README.md)
 
 WebSpatial Runtimeを持たないXRブラウザで、WebSpatial対応サイトをWebXRの空間表示に切り替えられるようにするパッケージです。WebXRに対応したすべてのヘッドセットを目標にしています。実機で試したのは、今のところMeta Quest 2だけです。
 
-> **実験段階で、実機での確認は一部だけです。** 何をどこで試したかは[テスト結果（英語）](https://github.com/sas-news/spatial-compat/blob/main/docs/testing.md)にあります。npmには未公開なので、[英語版の手順](README.md#setup)でソースから作ってください。
+> **実験段階で、実機での確認は一部だけです。** 何をどこで試したかは[テスト結果（英語）](https://github.com/sas-news/webspatial-compat/blob/main/docs/testing.md)にあります。npmには未公開なので、[英語版の手順](README.md#setup)でソースから作ってください。
 
 ## 導入（Vite + React）
 
@@ -13,7 +13,7 @@ WebSpatial Runtimeを持たないXRブラウザで、WebSpatial対応サイト�
 ```ts
 // vite.config.ts
 import react from '@vitejs/plugin-react'
-import { spatialCompat } from '@spatial-compat/webspatial/vite'
+import { spatialCompat } from 'webspatial-compat/vite'
 
 export default defineConfig({
   plugins: [spatialCompat(), react({ jsxImportSource: '@webspatial/react-sdk' })],
@@ -22,7 +22,7 @@ export default defineConfig({
 
 ```ts
 // アプリの入口
-import { SpatialCompat } from '@spatial-compat/webspatial'
+import { SpatialCompat } from 'webspatial-compat'
 
 SpatialCompat.initialize({ fallback: 'webxr', showEnterButton: true })
 ```
@@ -33,12 +33,12 @@ Next.jsでは設定を`withSpatialCompat()`で包みます。Turbopackとwebpack
 
 ```js
 // next.config.mjs
-import { withSpatialCompat } from '@spatial-compat/webspatial/next'
+import { withSpatialCompat } from 'webspatial-compat/next'
 
 export default withSpatialCompat({ /* 元の設定 */ })
 ```
 
-`SpatialCompat.initialize()`は、クライアントコンポーネントの`useEffect`から呼びます。Next.jsを使わないwebpackでは`@spatial-compat/webspatial/webpack`のプラグインを使います。必要な追加設定と検証した組み合わせは[英語版](README.md#setup)にあります。
+`SpatialCompat.initialize()`は、クライアントコンポーネントの`useEffect`から呼びます。Next.jsを使わないwebpackでは`webspatial-compat/webpack`のプラグインを使います。必要な追加設定と検証した組み合わせは[英語版](README.md#setup)にあります。
 
 Reactを使わないサイトでは、`--xr-back`か`--xr-background-material`を指定した要素を自動で空間化します。
 
@@ -123,4 +123,4 @@ if (compat.modes.includes('vr')) {
 
 `pixelRatio`、`resolutionScale`、`foveation`は、値を指定するとその項目だけ固定になります。
 
-対応範囲は[互換性一覧](https://github.com/sas-news/spatial-compat/blob/main/docs/compatibility.md)、制限は[制限](https://github.com/sas-news/spatial-compat/blob/main/docs/limitations.md)、仕組みは[設計](https://github.com/sas-news/spatial-compat/blob/main/docs/architecture.md)にあります（いずれも英語）。
+対応範囲は[互換性一覧](https://github.com/sas-news/webspatial-compat/blob/main/docs/compatibility.md)、制限は[制限](https://github.com/sas-news/webspatial-compat/blob/main/docs/limitations.md)、仕組みは[設計](https://github.com/sas-news/webspatial-compat/blob/main/docs/architecture.md)にあります（いずれも英語）。

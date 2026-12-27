@@ -1,5 +1,5 @@
 import react from '@vitejs/plugin-react'
-import { spatialCompat } from '@spatial-compat/webspatial/vite'
+import { spatialCompat } from 'webspatial-compat/vite'
 import { defineConfig } from 'vite'
 
 export default defineConfig({
