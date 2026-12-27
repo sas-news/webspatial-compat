@@ -86,6 +86,24 @@ const checks = {
     await settle(page, 10)
     assert.equal((await page.textContent('#label')).toLowerCase(), 'bed')
     await shot(page, 'space-label')
+    await click(page, '#done', { scene: 1 })
+    await page.waitForFunction(() => window.compat.getScenes().length === 1)
+    assert.equal(await page.evaluate(() => window.compat.getState().status), 'active')
+  },
+
+  async 'space: a label page entered by itself leads to the cabinet'({ page }) {
+    await page.goto(`${site.url.replace(/\/$/, '')}/label.html?specimen=garnet`)
+    await enter(page)
+    await settle(page, 10)
+    // Closing the tab would end the session.
+    await page.evaluate(() => window.close())
+    await click(page, '#done')
+    await page.waitForFunction(() => window.compat.getScenes().some(({ url, visible }) => visible && /\/\?specimen=garnet$/.test(url)), null, { timeout: 10000 })
+    await settle(page, 15)
+    assert.equal(await page.evaluate(() => window.compat.getState().status), 'active')
+    await shot(page, 'space-from-label')
+    const shown = selector => page.frameLocator('iframe[data-spatial-compat-scene]').locator(selector).isVisible()
+    assert.deepEqual([await shown('.still'), await shown('.hint.flat')], [false, false])
   },
 }
 

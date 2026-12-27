@@ -170,12 +170,12 @@ export class FieldCaret {
     this.mesh.raycast = () => {}
   }
 
-  private follow(editor: TextEditor): FieldText {
+  private follow(editor: TextEditor, value = editor.value): FieldText {
     if (this.text?.field !== editor.field) {
       this.clear()
       this.text = new FieldText(editor.field)
     }
-    this.text!.layout(editor.value)
+    this.text!.layout(value)
     return this.text!
   }
 
@@ -206,21 +206,28 @@ export class FieldCaret {
       if (this.text) this.clear()
       return
     }
-    const { value, offset } = editor
+    let { value, offset } = editor
+    // New letters appear with the next image of the page. Until then the cursor
+    // belongs to the older ones, or it would run ahead where painting takes long.
+    const painted = dom.paintedField
+    if (painted?.field === editor.field && painted.text !== (editor.field as HTMLInputElement).value) {
+      value = painted.text
+      offset = Math.min(offset, value.length)
+    }
     const changed = value !== shown.value || offset !== shown.offset || this.text?.field !== editor.field
     if (changed || dom.captures !== shown.captures) {
       this.shown = { value, offset, captures: dom.captures }
       if (changed) this.since = now
-      this.found = this.place(dom, editor)
+      this.found = this.place(dom, editor, value, offset)
     }
     mesh.visible = this.found && Math.floor((now - this.since) / BLINK) % 2 === 0
   }
 
-  private place(dom: DomScene, editor: TextEditor): boolean {
+  private place(dom: DomScene, editor: TextEditor, value: string, offset: number): boolean {
     const { mesh } = this
     const { field } = editor
-    const text = this.follow(editor)
-    const place = text.placeOf(editor.offset)
+    const text = this.follow(editor, value)
+    const place = text.placeOf(offset)
     const box = this.boxOn(dom, field)
     if (!place || !box) return false
     const { view } = box
@@ -228,7 +235,7 @@ export class FieldCaret {
     if (text.edges) {
       const [left, right] = text.edges
       const before = fieldScroll.get(field) ?? 0
-      const end = text.placeOf(editor.value.length)?.x ?? place.x
+      const end = text.placeOf(value.length)?.x ?? place.x
       scroll = Math.min(before, Math.max(0, end + 2 - right))
       scroll = Math.max(0, Math.min(Math.max(scroll, place.x + 2 - right), place.x - left))
       if (Math.abs(scroll - before) > 0.5) {

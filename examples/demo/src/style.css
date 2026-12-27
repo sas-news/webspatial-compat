@@ -23,11 +23,11 @@ nav a { padding: 10px 14px; border-radius: 10px; font-weight: 600; text-decorati
 nav a:hover { background: var(--paper); }
 :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 
-button {
+button, .button {
   min-height: 48px; padding: 0 22px; border: 0; border-radius: 12px;
   background: var(--ink); color: var(--paper); font-family: inherit; font-weight: 600; font-size: 1rem; line-height: 1; cursor: pointer;
 }
-button:hover { background: color-mix(in srgb, var(--ink) 80%, var(--deep)); }
+button:hover, .button:hover { background: color-mix(in srgb, var(--ink) 80%, var(--deep)); }
 button.quiet { background: none; color: var(--ink); box-shadow: inset 0 0 0 2px var(--ink); }
 button.quiet:hover { background: var(--ground); }
 
@@ -58,9 +58,10 @@ button.quiet:hover { background: var(--ground); }
 }
 .still:active { cursor: grabbing; }
 .specimen { transform: none; width: 100%; max-width: 420px; left: 0; right: 0; margin-inline: auto; height: 74%; bottom: 9%; --xr-back: 20px; --xr-depth: 260px; pointer-events: none; }
-[data-spatial] .still { visibility: hidden; }
+/* Not only invisible: its large picture would be decoded for every image of the page. */
+[data-spatial] .still { display: none; }
 [data-spatial] .specimen { pointer-events: auto; }
-.turn { display: flex; align-items: center; gap: 14px; width: min(100%, 340px); font-weight: 600; }
+.turn { --xr-back: 10px; display: flex; align-items: center; gap: 14px; width: min(100%, 340px); font-weight: 600; }
 input[type='range'] { flex: 1; height: 44px; margin: 0; accent-color: var(--ink); }
 
 .picker { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 20px; }
@@ -70,7 +71,7 @@ input[type='range'] { flex: 1; height: 44px; margin: 0; accent-color: var(--ink)
 }
 .picker button:hover { background: color-mix(in srgb, var(--deep) 60%, var(--paper)); }
 .picker button[aria-pressed='true'] { background: var(--ink); color: var(--paper); }
-.picker span { flex: none; width: 60px; height: 60px; background-size: 600% 400%; }
+.picker span { flex: none; width: 60px; height: 60px; background-size: contain; }
 
 .facts { display: grid; grid-template-columns: 5fr 4fr 4fr; gap: 24px; padding-block: 8px 56px; }
 .card { display: flex; flex-direction: column; gap: 14px; padding: 24px; border-radius: 20px; background: var(--paper); --xr-back: 40px; }
@@ -100,10 +101,11 @@ code { font: .86em ui-monospace, 'Cascadia Code', Menlo, monospace; }
 .state p { margin-top: 12px; max-width: 44em; font-size: 1.15rem; }
 footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 32px; padding-block: 24px; background: var(--ink); color: var(--paper); }
 
-.label-page { display: grid; gap: 22px; padding: 32px; max-width: 640px; }
+.label-page { display: grid; gap: 22px; padding: 32px; max-width: 640px; margin-inline: auto; }
 .label-page label { font-weight: 600; font-size: 1.15rem; }
 #text { width: 100%; height: 56px; padding: 0 16px; border: 2px solid var(--ink); border-radius: 12px; background: #fff; color: var(--ink); font-family: inherit; font-weight: 500; font-size: 1.25rem; }
 .row { display: flex; gap: 12px; }
+.button { display: inline-flex; align-items: center; text-decoration: none; }
 
 @media (max-width: 860px) {
   .cabinet, .about { grid-template: none / minmax(0, 1fr); }

@@ -534,7 +534,17 @@ export function createWebXrRuntime(
       element => textFieldAt(element) === element && !element.closest(`[${OWN_UI}]`),
       field => openKeyboard(field),
     )
+    // A page that was opened by a script could close its tab, and the session with it.
+    const { close } = win
+    if (!target.frame) {
+      win.close = () => {
+        if (primary !== target || target.closed || isLast(target)) {
+          report('last-scene-close-ignored', 'The page that hosts the session cannot close itself now')
+        } else closeWindow(target)
+      }
+    }
     target.unhook = () => {
+      if (!target.frame) win.close = close
       releaseFocus()
       for (const type of textEvents) win.document.removeEventListener(type, onText, true)
       releaseCapture()

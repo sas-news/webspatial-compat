@@ -424,6 +424,8 @@ export class DocumentSnapshotter {
       if (inlineStyle?.length) {
         const moving = animated.get(element)
         for (const property of Array.from(inlineStyle)) {
+          // Not shown: its pictures would only make every image of the page larger.
+          if (hidden && property !== 'display') continue
           if (isLayer && SPATIAL_PROPERTIES.has(property)) continue
           if (moving?.has(property)) continue
           const value = inlineStyle.getPropertyValue(property)

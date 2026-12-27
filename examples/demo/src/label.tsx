@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import type { MouseEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@fontsource-variable/familjen-grotesk/index.css'
 import { readLabel, specimen, writeLabel } from './specimens'
@@ -8,6 +9,16 @@ import './style.css'
 const item = specimen(new URLSearchParams(location.search).get('specimen'))
 document.documentElement.dataset.specimen = item.id
 void start()
+
+/**
+ * A window of the cabinet closes. A page that was entered by itself leads to the
+ * cabinet instead, without leaving space.
+ */
+function done(event: MouseEvent) {
+  if (!window.opener || window.compat?.getState().status === 'active') return
+  event.preventDefault()
+  window.close()
+}
 
 function LabelPage() {
   const [text, setText] = useState(() => readLabel(item.id))
@@ -25,7 +36,7 @@ function LabelPage() {
         <p>The cabinet shows it while you type. It stays in this browser.</p>
       </div>
       <div className="row">
-        <button id="done" onClick={() => window.close()}>Done</button>
+        <a id="done" className="button" href={`./?specimen=${item.id}`} onClick={done}>Done</a>
         <button className="quiet" onClick={() => change('')}>Clear</button>
       </div>
     </main>

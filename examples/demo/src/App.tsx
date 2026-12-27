@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent } from 'react'
 import { Model, initScene } from '@webspatial/react-sdk'
 import type { ModelRef, SpatialDragEvent } from '@webspatial/react-sdk'
-import { FRAMES, SPECIMENS, readLabel } from './specimens'
+import { FRAMES, SPECIMENS, readLabel, specimen } from './specimens'
 import type { Specimen } from './specimens'
 import { start } from './start'
 
@@ -89,7 +89,7 @@ function Code() {
 }
 
 export function App() {
-  const [item, setItem] = useState<Specimen>(SPECIMENS[0])
+  const [item, setItem] = useState<Specimen>(() => specimen(new URLSearchParams(location.search).get('specimen')))
   const [turn, setTurn] = useState(0)
   const [label, setLabel] = useState(() => readLabel(item.id))
   const button = useRef<HTMLDivElement>(null)
@@ -142,9 +142,9 @@ export function App() {
 
           <div className="exhibit">
             <Stage item={item} turn={turn} onTurn={setTurn} />
-            <label className="turn">
+            <label className="turn" enable-xr>
               Turn
-              <input id="turn" type="range" min="0" max="345" step="15" value={Math.round(turn / 15) * 15 % 360}
+              <input id="turn" type="range" min="0" max="359" value={Math.round(turn) % 360}
                 onChange={event => setTurn(Number(event.target.value))} />
             </label>
           </div>
@@ -152,7 +152,7 @@ export function App() {
           <div className="picker" role="group" aria-label="Specimens">
             {SPECIMENS.map(entry => (
               <button key={entry.id} id={`pick-${entry.id}`} aria-pressed={entry === item} onClick={() => setItem(entry)}>
-                <span style={{ backgroundImage: `url(./specimens/${entry.id}.webp)` }} />
+                <span style={{ backgroundImage: `url(./specimens/${entry.id}-icon.webp)` }} />
                 {entry.name}
               </button>
             ))}

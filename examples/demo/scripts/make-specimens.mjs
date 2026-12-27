@@ -217,6 +217,13 @@ const files = await page.evaluate(async () => {
       renderer.render(world, camera)
       context.drawImage(renderer.domElement, (i % 6) * size, Math.floor(i / 6) * size, size, size)
     }
+    // The buttons repeat it in every image of the page, so theirs is small.
+    const icon = document.createElement('canvas')
+    icon.width = icon.height = 120
+    const small = icon.getContext('2d')
+    small.imageSmoothingQuality = 'high'
+    small.drawImage(sheet, 0, 0, size, size, 0, 0, 120, 120)
+    files.push([`${name}-icon.webp`, await read(await new Promise(done => icon.toBlob(done, 'image/webp', 0.85)))])
     world.remove(pivot)
     files.push([`${name}.webp`, await read(await new Promise(done => sheet.toBlob(done, 'image/webp', 0.82)))])
   }

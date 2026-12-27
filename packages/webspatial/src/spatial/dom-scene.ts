@@ -183,6 +183,8 @@ export class DomScene {
   /** Top and bottom edge of the window, for 3D content that scrolls with the page. */
   readonly edges = [new Plane(), new Plane()]
   private fieldText: string | null = null
+  /** The focused text field as the image that is shown has it. */
+  paintedField: { field: Element; text: string } | null = null
   private states: PointerStates = { hover: new Set(), active: new Set() }
 
   constructor(
@@ -337,8 +339,7 @@ export class DomScene {
     if (this.disposed) return
     this.followEntities()
     // Scripts may set a value without any event.
-    const field = this.win.document.activeElement as HTMLInputElement | null
-    const text = typeof field?.value === 'string' ? field.value : null
+    const text = this.readField()?.text ?? null
     if (text !== this.fieldText) {
       this.fieldText = text
       this.dirty = true
@@ -371,13 +372,20 @@ export class DomScene {
     }, 0)
   }
 
+  private readField() {
+    const field = this.win.document.activeElement as HTMLInputElement | null
+    return typeof field?.value === 'string' ? { field, text: field.value } : null
+  }
+
   async capture(): Promise<void> {
     if (this.disposed) return
     const started = performance.now()
     const { win } = this
     let { snapshot } = this
+    let field = this.paintedField
     if (this.dirty || this.live || !snapshot) {
       this.dirty = false
+      field = this.readField()
       snapshot = this.snapshotter.capture(this.states, this.headVersion)
       this.snapshot = snapshot
       this.live = snapshot.live
@@ -419,6 +427,7 @@ export class DomScene {
       this.surfaces.delete(element)
     }
     this.apply(snapshot)
+    this.paintedField = field
     this.lastCost = performance.now() - started
     this.captures += 1
   }
