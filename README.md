@@ -1,12 +1,12 @@
 # Spatial Compat
 
-Shows [WebSpatial](https://webspatial.dev) sites in space on headsets that have WebXR but no WebSpatial Runtime. The first target is Meta Quest 2.
+Shows [WebSpatial](https://webspatial.dev) sites in space on headsets that have WebXR but no WebSpatial Runtime. It is meant for any headset whose browser has WebXR; so far it has been tried on a Meta Quest 2.
 
 [**Demo**](https://sas-news.github.io/spatial-compat/) · [**Guide**](packages/webspatial/README.md) · [日本語](README.ja.md)
 
 ![The demo in an emulated headset: a page with an amethyst standing in front of it, on an added backdrop](docs/images/demo.png)
 
-A WebSpatial site normally falls back to a flat page in the Quest browser. With this package it gets one button. Pressing it puts the site in your room: every element marked `enable-xr` becomes a plane with its own depth, `<Model>` and `<Reality>` become 3D objects, and links open more windows. Input goes to the real page, so React state, forms and handlers work as they are.
+A WebSpatial site normally falls back to a flat page in such a browser. With this package it gets one button. Pressing it puts the site in space around you: every element marked `enable-xr` becomes a plane with its own depth, `<Model>` and `<Reality>` become 3D objects, and links open more windows. Input goes to the real page, so React state, forms and handlers work as they are.
 
 Browsers without WebXR, and headsets that have the official Runtime, are left alone.
 

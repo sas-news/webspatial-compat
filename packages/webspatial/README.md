@@ -1,6 +1,6 @@
 # @spatial-compat/webspatial
 
-Shows [WebSpatial](https://webspatial.dev) sites in space on XR browsers that have no WebSpatial Runtime, using WebXR. The first target is Meta Quest 2. Your components stay as they are.
+Shows [WebSpatial](https://webspatial.dev) sites in space on XR browsers that have no WebSpatial Runtime, using WebXR. It is meant for any headset whose browser has WebXR; so far it has been tried on a Meta Quest 2. Your components stay as they are.
 
 [日本語](README.ja.md) · [Demo](https://sas-news.github.io/spatial-compat/)
 

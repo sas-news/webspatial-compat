@@ -128,15 +128,15 @@ export function App() {
       <main>
         <section className="cabinet">
           <div className="intro">
-            <h1>WebSpatial pages that step out of the screen on Quest</h1>
+            <h1>WebSpatial pages that step out of the screen</h1>
             <p>
               Spatial Compat gives WebSpatial sites depth, windows and 3D objects on headsets
               without the WebSpatial Runtime. This cabinet is such a site.
             </p>
             <div className="enter" ref={button} />
-            <p className="hint ready">Your room stays visible. Point and pinch, or use the controllers.</p>
+            <p className="hint ready">Point and pinch, or use the controllers.</p>
             <p className="hint flat">
-              You are seeing the flat version. Open this page in the browser of a Meta Quest to walk up to it.
+              You are seeing the flat version. Open this page in the browser of a WebXR headset to walk up to it.
             </p>
           </div>
 
@@ -203,10 +203,10 @@ export function App() {
         </section>
 
         <section className="state">
-          <h2>An experiment, tried on one Quest 2</h2>
+          <h2>An experiment for every WebXR headset</h2>
           <p>
-            Windows, 3D, hand tracking and typing have worked there. Other headsets are untested, and so
-            is a real WebSpatial Runtime. Pages from other origins cannot be shown, and text cannot be
+            It is meant for any headset whose browser has WebXR. So far it has run on one, a Meta Quest 2:
+            windows, 3D, hand tracking and typing worked there. A real WebSpatial Runtime is untested too. Pages from other origins cannot be shown, and text cannot be
             selected. <a href={`${REPOSITORY}/blob/main/docs/limitations.md`}>All limitations</a>
           </p>
         </section>

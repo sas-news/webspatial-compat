@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-WebSpatial Runtimeを持たないXRブラウザで、WebSpatial対応サイトをWebXRの空間表示に切り替えられるようにするパッケージです。最初の対象はMeta Quest 2です。
+WebSpatial Runtimeを持たないXRブラウザで、WebSpatial対応サイトをWebXRの空間表示に切り替えられるようにするパッケージです。WebXRに対応したすべてのヘッドセットを目標にしています。実機で試したのは、今のところMeta Quest 2だけです。
 
 > **実験段階で、実機での確認は一部だけです。** 何をどこで試したかは[テスト結果（英語）](https://github.com/sas-news/spatial-compat/blob/main/docs/testing.md)にあります。npmには未公開なので、[英語版の手順](README.md#setup)でソースから作ってください。
 
