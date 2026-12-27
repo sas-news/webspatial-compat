@@ -1,0 +1,23 @@
+{
+  "name": "@spatial-compat/demo",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "vite build",
+    "specimens": "node scripts/make-specimens.mjs",
+    "test": "node scripts/verify-demo.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/familjen-grotesk": "^5.2.0",
+    "@spatial-compat/webspatial": "0.0.0",
+    "@webspatial/core-sdk": "^2.0.0",
+    "@webspatial/react-sdk": "^2.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.0.0"
+  }
+}

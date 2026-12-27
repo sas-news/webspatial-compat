@@ -1,0 +1,33 @@
+{
+  "name": "spatial-compat-workspace",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "examples/demo",
+    "examples/webspatial-site",
+    "examples/next-site"
+  ],
+  "scripts": {
+    "build": "npm run build -w @spatial-compat/webspatial",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:built": "npm run build && node packages/webspatial/tests/verify-built.mjs && node packages/webspatial/tests/verify-built-ssr.mjs",
+    "test:next": "npm run build -w @spatial-compat/webspatial && npm test -w @spatial-compat/next-site-example",
+    "test:watch": "vitest",
+    "test:xr": "npm run build && npm run build -w @spatial-compat/webspatial-site-example && npm run test:xr -w @spatial-compat/webspatial-site-example",
+    "test:demo": "npm run build && npm run build -w @spatial-compat/demo && npm test -w @spatial-compat/demo"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "^26.6.12",
+    "@types/three": "0.188.0",
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
+  },
+  "engines": {
+    "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
+  },
+  "license": "MIT"
+}

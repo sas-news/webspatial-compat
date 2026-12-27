@@ -1,0 +1,23 @@
+const state = {
+	activeElement:null,
+	activePopupElement:null,
+	mouseDown:false,
+	previousMouseState:false,
+	mousePos:{x:0, y:0},
+	textureDirty:true,
+	selectedLanguage:null,
+	layout:null,
+	currentLayout:null,
+	margin:null,
+	buttonSize:null,
+	buttonHeight:null,
+	shiftDown:false,
+	shiftDownTime:null,
+	permaShift:false,
+	keyPopup:false,
+	widthUnits:null,
+	holdTimeout:null,
+	bkspInterval:null,
+	stateChange:false,
+}
+export default state;

@@ -1,0 +1,23 @@
+{
+  "name": "@spatial-compat/webspatial-site-example",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "vite build",
+    "preview": "vite preview --host",
+    "test:xr": "node scripts/verify-xr.mjs"
+  },
+  "dependencies": {
+    "@spatial-compat/webspatial": "0.0.0",
+    "@webspatial/core-sdk": "^2.0.0",
+    "@webspatial/react-sdk": "^2.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.0.0",
+    "iwer": "^2.10.0"
+  }
+}

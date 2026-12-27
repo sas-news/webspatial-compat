@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict'
+import { mkdirSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { aim, click, enter, launch, screenshot, serve, settle, trigger, type } from '../../webspatial-site/scripts/harness.mjs'
+
+// SITE_URL checks a deployed copy; SHOTS=<absolute path> saves pictures.
+const site = process.env.SITE_URL
+  ? { url: process.env.SITE_URL, close() {} }
+  : await serve(fileURLToPath(new URL('../dist', import.meta.url)))
+const shots = process.env.SHOTS
+if (shots) mkdirSync(shots, { recursive: true })
+const shot = (page, name) => (shots ? screenshot(page, `${shots}/${name}.png`) : undefined)
+const turn = page => page.inputValue('#turn').then(Number)
+
+const checks = {
+  async 'flat page: no button, no 3D code, specimen can be turned'({ page }) {
+    const loaded = []
+    page.on('request', request => loaded.push(request.url()))
+    await page.goto(site.url)
+    await page.waitForFunction(() => window.compat)
+    assert.equal(await page.locator('[data-spatial-compat-enter]').count(), 0)
+    await page.click('#pick-garnet')
+    assert.match(await page.textContent('.story'), /almandine/)
+    const box = await page.locator('.still').boundingBox()
+    await page.mouse.move(box.x + 200, box.y + 200)
+    await page.mouse.down()
+    await page.mouse.move(box.x + 300, box.y + 200, { steps: 4 })
+    await page.mouse.up()
+    assert.equal(await turn(page), 60)
+    if (shots) {
+      for (const id of ['pyrite', 'fluorite', 'amethyst', 'garnet']) {
+        await page.click(`#pick-${id}`)
+        await page.waitForTimeout(300)
+        await page.screenshot({ path: `${shots}/flat-${id}.png` })
+      }
+    }
+    assert.deepEqual(loaded.filter(url => /spatial-runtime|GLTF|\.glb/.test(url)), [])
+  },
+
+  async 'narrow screens do not scroll sideways'({ page }) {
+    await page.setViewportSize({ width: 360, height: 740 })
+    await page.goto(site.url)
+    await page.waitForFunction(() => window.compat)
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360)
+  },
+
+  async 'space: choose, turn by slider and by hand, leave'({ page }) {
+    await page.goto(site.url)
+    await enter(page)
+    await settle(page, 15)
+    assert.equal(await page.locator('.still').isVisible(), false)
+    await shot(page, 'space-pyrite')
+    await click(page, '#pick-amethyst')
+    assert.match(await page.textContent('.story'), /Quartz/)
+    await click(page, '#turn', { at: [0.5, 0.5] })
+    const slid = await turn(page)
+    assert.ok(slid > 140 && slid < 210, `slider ${slid}`)
+    await settle(page, 10)
+    await shot(page, 'space-amethyst')
+    await aim(page, '#specimen', { lift: 330, at: [0.5, 0.65] })
+    await settle(page, 3)
+    await trigger(page, 1)
+    await settle(page, 2)
+    await page.evaluate(() => { window.xrDevice.controllers.right.position.x += 0.08 })
+    await settle(page)
+    await trigger(page, 0)
+    await settle(page)
+    const dragged = await turn(page)
+    assert.ok(dragged - slid >= 30 && dragged - slid <= 60, `dragged from ${slid} to ${dragged}`)
+    await page.evaluate(() => window.compat.end())
+    await page.waitForFunction(() => !('spatial' in document.documentElement.dataset))
+    assert.equal(await page.locator('.still').isVisible(), true)
+  },
+
+  async 'space: a label written in a second window appears in the first'({ page }) {
+    await page.goto(site.url)
+    await enter(page)
+    await page.evaluate(() => scrollTo(0, 400))
+    await settle(page)
+    await click(page, '#write', { lift: 40 })
+    await page.waitForFunction(() => window.compat.getScenes()[1]?.visible, null, { timeout: 10000 })
+    await settle(page, 10)
+    await click(page, '#text', { scene: 1, lift: 80 })
+    await settle(page)
+    await type(page, ['b', 'e', 'd'])
+    await settle(page, 10)
+    assert.equal((await page.textContent('#label')).toLowerCase(), 'bed')
+    await shot(page, 'space-label')
+  },
+}
+
+const wanted = process.argv[2] ?? ''
+const results = await Promise.all(Object.entries(checks).filter(([name]) => name.includes(wanted)).map(async ([name, check]) => {
+  const session = await launch({ xr: name.startsWith('space') })
+  try {
+    await check(session)
+    assert.deepEqual(session.problems, [])
+    console.log(`ok   ${name}`)
+    return true
+  } catch (error) {
+    console.log(`FAIL ${name}\n     ${error.message}`)
+    return false
+  } finally {
+    await session.browser.close()
+  }
+}))
+site.close()
+process.exit(results.every(Boolean) ? 0 : 1)

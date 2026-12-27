@@ -1,0 +1,8 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "jsxImportSource": "@webspatial/react-sdk",
+    "paths": {}
+  },
+  "include": ["src"]
+}

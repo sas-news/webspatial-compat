@@ -1,0 +1,30 @@
+name: Bug report
+description: Something looks or behaves wrong
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations: { required: true }
+  - type: input
+    id: device
+    attributes:
+      label: Headset and browser
+      placeholder: Quest 3, Meta Quest Browser 40
+    validations: { required: true }
+  - type: input
+    id: page
+    attributes:
+      label: Page
+      description: The demo, or an address where it can be seen
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: This package, @webspatial/react-sdk and your framework
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: Output of `controller.getDiagnostics()` and `getCompatibilityIssues()`, if you have it. It contains no typed text.
+      render: json

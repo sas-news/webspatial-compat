@@ -1,0 +1,272 @@
+import { DoubleSide, Mesh, MeshBasicMaterial, PlaneGeometry } from 'three'
+import type { DomScene } from './dom-scene'
+import { fieldScroll } from './field-writer'
+import { OWN_UI } from './snapshot'
+import type { TextEditor } from './text-editor'
+
+const COPIED = [
+  'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch', 'fontVariant',
+  'fontFeatureSettings', 'fontKerning', 'letterSpacing', 'wordSpacing', 'lineHeight',
+  'textTransform', 'textIndent', 'textAlign', 'direction', 'tabSize',
+] as const
+const BLINK = 530
+
+/** Relative to the field's border box, in CSS px. */
+interface Place {
+  x: number
+  y: number
+  height: number
+}
+
+/** Positions of the characters in a field. Browsers only tell them for ordinary text. */
+class FieldText {
+  private readonly host: HTMLElement | null = null
+  private readonly box: HTMLElement
+  private readonly tail: Text | null = null
+  private readonly single: boolean
+
+  constructor(readonly field: HTMLElement) {
+    const doc = field.ownerDocument
+    this.single = field.localName === 'input'
+    if (!this.single && field.localName !== 'textarea') {
+      this.box = field
+      return
+    }
+    const host = this.host = doc.createElement('div')
+    host.setAttribute(OWN_UI, '')
+    host.setAttribute('aria-hidden', 'true')
+    host.style.cssText =
+      'all:initial;position:fixed;left:0;top:0;width:0;height:0;overflow:hidden;visibility:hidden;pointer-events:none'
+    // Out of reach of the page's styles.
+    const root = host.attachShadow({ mode: 'open' })
+    const box = this.box = doc.createElement('div')
+    // Text exists at every position, also after a final line break.
+    const end = doc.createElement('span')
+    end.style.setProperty('-webkit-text-security', 'none')
+    end.append(this.tail = doc.createTextNode('\u200b'))
+    box.append(doc.createTextNode(''), end)
+    root.append(box)
+    doc.documentElement.append(host)
+  }
+
+  /** Lays the text out like the field does. */
+  layout(text: string) {
+    if (!this.host) return
+    const { field, box } = this
+    const style = field.ownerDocument.defaultView!.getComputedStyle(field)
+    for (const name of COPIED) box.style[name] = style[name]
+    const px = (value: string) => Number.parseFloat(value) || 0
+    const padding = [px(style.paddingLeft), px(style.paddingRight), px(style.paddingTop)] as const
+    Object.assign(box.style, {
+      position: 'absolute',
+      boxSizing: 'content-box',
+      left: `${field.clientLeft + padding[0]}px`,
+      top: this.single ? '0' : `${field.clientTop + padding[2]}px`,
+      width: `${Math.max(1, field.clientWidth - padding[0] - padding[1])}px`,
+      whiteSpace: this.single ? 'pre' : 'pre-wrap',
+      overflowWrap: 'break-word',
+    })
+    box.style.setProperty(
+      '-webkit-text-security', (field as HTMLInputElement).type === 'password' ? 'disc' : 'none',
+    )
+    ;(box.firstChild as Text).data = text
+  }
+
+  private rectAt(offset: number): DOMRect | null {
+    const doc = this.field.ownerDocument
+    const range = doc.createRange()
+    const measure = (node: Text, from: number, to: number) => {
+      range.setStart(node, from)
+      range.setEnd(node, to)
+      return range.getClientRects()[0] ?? null
+    }
+    if (this.host) {
+      const text = this.box.firstChild as Text
+      return offset < text.length ? measure(text, offset, offset + 1) : measure(this.tail!, 0, 1)
+    }
+    const walker = doc.createTreeWalker(this.box, 4 /* text */)
+    let left = offset
+    let last: Text | null = null
+    for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+      if (left < node.length) return measure(node, left, left + 1)
+      left -= node.length
+      if (node.length) last = node
+    }
+    if (!last) return null
+    const { right, top, height } = measure(last, last.length - 1, last.length) ?? {}
+    return right === undefined ? null : new DOMRect(right, top, 0, height)
+  }
+
+  /** Before scrolling; null where the browser gives no position. */
+  placeOf(offset: number): Place | null {
+    const { field } = this
+    const rect = this.rectAt(offset)
+    if (!this.host) {
+      const box = field.getBoundingClientRect()
+      const ratio = box.width ? field.offsetWidth / box.width : 1
+      if (rect) return { x: (rect.left - box.left) * ratio, y: (rect.top - box.top) * ratio, height: rect.height * ratio }
+      const style = field.ownerDocument.defaultView!.getComputedStyle(field)
+      return {
+        x: field.clientLeft + (Number.parseFloat(style.paddingLeft) || 0),
+        y: field.clientTop + (Number.parseFloat(style.paddingTop) || 0),
+        height: (Number.parseFloat(style.fontSize) || 16) * 1.2,
+      }
+    }
+    if (!rect) return null
+    // The host's corner is the field's.
+    const origin = this.host.getBoundingClientRect()
+    return {
+      x: rect.left - origin.left,
+      y: this.single ? (field.offsetHeight - rect.height) / 2 : rect.top - origin.top,
+      height: rect.height,
+    }
+  }
+
+  /** The inner edges between which a one-line text is visible. */
+  get edges(): [number, number] | null {
+    if (!this.single) return null
+    const left = Number.parseFloat(this.box.style.left)
+    return [left, left + Number.parseFloat(this.box.style.width)]
+  }
+
+  offsetAt(text: string, x: number, y: number): number {
+    let best = text.length
+    let least = Infinity
+    let offset = 0
+    for (const character of [...text, '']) {
+      const place = this.placeOf(offset)
+      if (place) {
+        const above = place.y - y
+        const below = y - place.y - place.height
+        const apart = (this.single ? 0 : Math.max(0, above, below) * 1000) + Math.abs(place.x - x)
+        if (apart < least) {
+          least = apart
+          best = offset
+        }
+      }
+      offset += character.length
+    }
+    return best
+  }
+
+  dispose() {
+    this.host?.remove()
+  }
+}
+
+/** The blinking text cursor of the field edited with the keyboard in the scene. */
+export class FieldCaret {
+  readonly mesh = new Mesh(
+    new PlaneGeometry(1, 1),
+    new MeshBasicMaterial({ side: DoubleSide, transparent: true, depthWrite: false }),
+  )
+  private text: FieldText | null = null
+  private shown = { value: '', offset: -1, captures: -1 }
+  private since = 0
+  private found = false
+
+  constructor() {
+    this.mesh.visible = false
+    this.mesh.raycast = () => {}
+  }
+
+  private follow(editor: TextEditor): FieldText {
+    if (this.text?.field !== editor.field) {
+      this.clear()
+      this.text = new FieldText(editor.field)
+    }
+    this.text!.layout(editor.value)
+    return this.text!
+  }
+
+  /** The field's border box on its plane. Its own transforms are not considered. */
+  private boxOn(dom: DomScene, field: HTMLElement) {
+    const view = dom.ownerOf(field)
+    if (!view) return null
+    const { left, top, width, height } = field.getBoundingClientRect()
+    const middle = view.layer.live.inverse()
+      .transformPoint({ x: left + width / 2, y: top + height / 2 })
+    return { view, x: middle.x - field.offsetWidth / 2, y: middle.y - field.offsetHeight / 2 }
+  }
+
+  /** The position in the text closest to a point of the page's viewport. */
+  offsetAt(dom: DomScene, editor: TextEditor, at: { x: number; y: number }): number | null {
+    const box = this.boxOn(dom, editor.field)
+    if (!box) return null
+    const point = box.view.layer.live.inverse().transformPoint(at)
+    return this.follow(editor).offsetAt(
+      editor.value, point.x - box.x + (fieldScroll.get(editor.field) ?? 0), point.y - box.y,
+    )
+  }
+
+  /** Every frame; measures only after a change. */
+  update(dom: DomScene | null | undefined, editor: TextEditor | null, now: number) {
+    const { mesh, shown } = this
+    if (!dom || !editor || !editor.field.isConnected) {
+      if (this.text) this.clear()
+      return
+    }
+    const { value, offset } = editor
+    const changed = value !== shown.value || offset !== shown.offset || this.text?.field !== editor.field
+    if (changed || dom.captures !== shown.captures) {
+      this.shown = { value, offset, captures: dom.captures }
+      if (changed) this.since = now
+      this.found = this.place(dom, editor)
+    }
+    mesh.visible = this.found && Math.floor((now - this.since) / BLINK) % 2 === 0
+  }
+
+  private place(dom: DomScene, editor: TextEditor): boolean {
+    const { mesh } = this
+    const { field } = editor
+    const text = this.follow(editor)
+    const place = text.placeOf(editor.offset)
+    const box = this.boxOn(dom, field)
+    if (!place || !box) return false
+    const { view } = box
+    let scroll = 0
+    if (text.edges) {
+      const [left, right] = text.edges
+      const before = fieldScroll.get(field) ?? 0
+      const end = text.placeOf(editor.value.length)?.x ?? place.x
+      scroll = Math.min(before, Math.max(0, end + 2 - right))
+      scroll = Math.max(0, Math.min(Math.max(scroll, place.x + 2 - right), place.x - left))
+      if (Math.abs(scroll - before) > 0.5) {
+        fieldScroll.set(field, scroll)
+        dom.invalidate()
+      } else scroll = before
+    }
+    const x = box.x + place.x - scroll
+    const y = box.y + place.y
+    if (mesh.parent !== view.group) view.group.add(mesh)
+    // Between the pixels of its own plane and those of planes in front.
+    mesh.renderOrder = view.mesh.renderOrder + 0.5
+    // Centred between the characters: letters often start right at their edge.
+    mesh.position.set(x, y + place.height / 2, view.mesh.position.z + 0.4)
+    mesh.scale.set(1.5, place.height, 1)
+    const style = field.ownerDocument.defaultView!.getComputedStyle(field)
+    const color = [style.caretColor, style.color]
+      .map(value => /^rgba?\(([\d.]+), ([\d.]+), ([\d.]+)/.exec(value)).find(Boolean)
+    if (color) mesh.material.color.setStyle(`rgb(${color[1]},${color[2]},${color[3]})`)
+    else mesh.material.color.set(dom.darkText ? 0x111111 : 0xffffff)
+    const { clip, rect } = view.layer
+    return x >= clip.x - rect.x && x <= clip.x - rect.x + clip.w &&
+      y + place.height / 2 >= Math.max(box.y, clip.y - rect.y) &&
+      y + place.height / 2 <= Math.min(box.y + field.offsetHeight, clip.y - rect.y + clip.h)
+  }
+
+  clear() {
+    if (this.text) fieldScroll.delete(this.text.field)
+    this.text?.dispose()
+    this.text = null
+    this.shown = { value: '', offset: -1, captures: -1 }
+    this.found = this.mesh.visible = false
+    this.mesh.removeFromParent()
+  }
+
+  dispose() {
+    this.clear()
+    this.mesh.geometry.dispose()
+    this.mesh.material.dispose()
+  }
+}

@@ -1,0 +1,20 @@
+node_modules/
+.npm-cache/
+dist/
+dist-*/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+build/
+coverage/
+.playwright/
+/test-results/
+*.log
+*.tgz
+.DS_Store
+.env
+.env.*
+!.env.example
+
+# Local notes and copies of other repositories.
+/research/

@@ -1,0 +1,20 @@
+{
+  "name": "@spatial-compat/next-site-example",
+  "private": true,
+  "version": "0.0.0",
+  "scripts": {
+    "build:turbopack": "BUNDLER=turbopack next build",
+    "build:webpack": "BUNDLER=webpack next build --webpack",
+    "dev": "next dev",
+    "test": "npm run build:turbopack && npm run build:webpack && node scripts/verify-next.mjs",
+    "test:dev": "node scripts/verify-next.mjs dev"
+  },
+  "dependencies": {
+    "@spatial-compat/webspatial": "0.0.0",
+    "@webspatial/core-sdk": "^2.0.0",
+    "@webspatial/react-sdk": "^2.0.0",
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
+}
