@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { aim, click, enter, launch, picture, screenshot, serve, settle, trigger, type } from '../../webspatial-site/scripts/harness.mjs'
+import { aim, click, enter, launch, screenshot, serve, settle, trigger, type } from '../../webspatial-site/scripts/harness.mjs'
 
 // SITE_URL checks a deployed copy; SHOTS=<absolute path> saves pictures.
 const site = process.env.SITE_URL
@@ -106,33 +106,47 @@ const checks = {
     assert.deepEqual([await shown('.still'), await shown('.hint.flat')], [false, false])
   },
 
-  async 'space: the text cursor is at its letter, however the page measures text'({ page }) {
-    // Some browsers set text in an image wider or narrower than in the page.
-    const skewed = await launch({
-      init: `const measure = Range.prototype.getClientRects
-        Range.prototype.getClientRects = function () {
-          return [...measure.call(this)].map(r => new DOMRect(r.x * 1.6, r.y, r.width * 1.6, r.height))
-        }`,
+  async 'space: the text cursor is painted as a letter without width'({ page }) {
+    await page.addInitScript(() => {
+      const { set } = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src')
+      Object.defineProperty(HTMLImageElement.prototype, 'src', {
+        configurable: true,
+        set(url) {
+          if (url.startsWith('data:image/svg+xml')) {
+            const markup = decodeURIComponent(url.slice(url.indexOf(',') + 1))
+            const field = /<input[^>]* id="text"[^>]*>/.exec(markup)
+            if (field) window.painted = { value: / value="([^"]*)"/.exec(field[0])?.[1], markup }
+          }
+          set.call(this, url)
+        },
+      })
     })
-    const typed = async page => {
-      await page.goto(`${site.url.replace(/\/$/, '')}/label.html`)
-      await enter(page)
-      await settle(page, 10)
-      await click(page, '#text', { lift: 80 })
-      await type(page, [...'will'])
-      await settle(page, 15)
-      const shown = [await picture(page)]
-      await type(page, ['bksp'])
-      await settle(page, 15)
-      return [...shown, await picture(page)]
-    }
-    try {
-      const [[four, three], other] = await Promise.all([typed(page), typed(skewed.page)])
-      assert.notEqual(four, three)
-      assert.ok(other[0] === four && other[1] === three, 'the cursor follows the measured text')
-    } finally {
-      await skewed.browser.close()
-    }
+    await page.goto(`${site.url.replace(/\/$/, '')}/label.html`)
+    await enter(page)
+    await settle(page, 10)
+    await click(page, '#text', { lift: 80 })
+    const shows = value => page.waitForFunction(
+      value => window.painted?.value === value.replace('|', '\u{10fffd}'), value, { timeout: 15000 })
+    await type(page, [...'will'])
+    await shows('will|')
+    await type(page, ['bksp'])
+    await shows('wil|')
+    await click(page, '#text', { lift: 80, at: [0.01, 0.5] })
+    await shows('|wil')
+    const { plain, marked, ink } = await page.evaluate(async () => {
+      const source = /font-family:sc-caret;[^}]*?src:url\(([^)]+)\)/.exec(window.painted.markup)[1]
+      document.fonts.add(await new FontFace('sc-caret', `url(${source})`).load())
+      const context = document.createElement('canvas').getContext('2d')
+      context.font = '40px sans-serif, sc-caret'
+      const [plain, marked] = ['wil', 'w\u{10fffd}il'].map(text => context.measureText(text).width)
+      context.fillText('\u{10fffd}', 50, 60)
+      const { data } = context.getImageData(0, 0, 100, 100)
+      const columns = new Set()
+      data.forEach((value, i) => { if (i % 4 === 3 && value) columns.add(((i - 3) / 4) % 100) })
+      return { plain, marked, ink: [Math.min(...columns), Math.max(...columns)] }
+    })
+    assert.ok(Math.abs(plain - marked) < 0.01, `${plain} wide, with the cursor ${marked}`)
+    assert.ok(ink[0] >= 47 && ink[1] <= 52, `painted from ${ink[0]} to ${ink[1]}`)
   },
 
   async 'space: a link to another site asks, then leaves for it'({ page }) {
