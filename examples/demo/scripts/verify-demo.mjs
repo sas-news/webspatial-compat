@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { aim, click, enter, launch, screenshot, serve, settle, trigger, type } from '../../webspatial-site/scripts/harness.mjs'
+import { aim, click, enter, launch, picture, screenshot, serve, settle, trigger, type } from '../../webspatial-site/scripts/harness.mjs'
 
 // SITE_URL checks a deployed copy; SHOTS=<absolute path> saves pictures.
 const site = process.env.SITE_URL
@@ -104,6 +104,35 @@ const checks = {
     await shot(page, 'space-from-label')
     const shown = selector => page.frameLocator('iframe[data-spatial-compat-scene]').locator(selector).isVisible()
     assert.deepEqual([await shown('.still'), await shown('.hint.flat')], [false, false])
+  },
+
+  async 'space: the text cursor is at its letter, however the page measures text'({ page }) {
+    // Some browsers set text in an image wider or narrower than in the page.
+    const skewed = await launch({
+      init: `const measure = Range.prototype.getClientRects
+        Range.prototype.getClientRects = function () {
+          return [...measure.call(this)].map(r => new DOMRect(r.x * 1.6, r.y, r.width * 1.6, r.height))
+        }`,
+    })
+    const typed = async page => {
+      await page.goto(`${site.url.replace(/\/$/, '')}/label.html`)
+      await enter(page)
+      await settle(page, 10)
+      await click(page, '#text', { lift: 80 })
+      await type(page, [...'will'])
+      await settle(page, 15)
+      const shown = [await picture(page)]
+      await type(page, ['bksp'])
+      await settle(page, 15)
+      return [...shown, await picture(page)]
+    }
+    try {
+      const [[four, three], other] = await Promise.all([typed(page), typed(skewed.page)])
+      assert.notEqual(four, three)
+      assert.ok(other[0] === four && other[1] === three, 'the cursor follows the measured text')
+    } finally {
+      await skewed.browser.close()
+    }
   },
 
   async 'space: a link to another site asks, then leaves for it'({ page }) {

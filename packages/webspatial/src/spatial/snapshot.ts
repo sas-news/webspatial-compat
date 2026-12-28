@@ -7,7 +7,8 @@ import {
   sheetSignature,
 } from './css'
 import type { FlattenContext } from './css'
-import { fieldScroll } from './field-writer'
+import { CARET_FONT, CARET_LETTER } from './caret-font'
+import { fieldCaret, fieldScroll, paintsCaret } from './field-writer'
 import {
   assignSheets,
   createElementLayer,
@@ -407,6 +408,13 @@ export class DocumentSnapshotter {
       /** Attributes that can only affect the pixels of this plane and planes in it. */
       const local: string[] = []
       const inline: string[] = []
+      /** The browser sets the cursor like any letter, so it is always at the right one. */
+      const withCaret = (value: string) => {
+        const caret = fieldCaret.get(element)
+        if (caret === undefined || !value || !paintsCaret(element)) return value
+        inline.push(`font-family:${style.fontFamily},sc-caret!important`)
+        return value.slice(0, caret) + CARET_LETTER + value.slice(caret)
+      }
       for (const attribute of Array.from(element.attributes)) {
         const { name: key, value } = attribute
         if (key === 'style' || key.startsWith('on') || key.startsWith('data-sc-')) continue
@@ -539,7 +547,7 @@ export class DocumentSnapshotter {
           inline.push('background:rgba(127,127,127,.25)')
         } else if (name === 'input') {
           const input = element as HTMLInputElement
-          if (input.type !== 'file') local.push(` value="${escapeXml(input.value)}"`)
+          if (input.type !== 'file') local.push(` value="${escapeXml(withCaret(input.value))}"`)
           if (input.checked) local.push(' checked=""')
           const moved = fieldScroll.get(element)
           if (moved) inline.push(`text-indent:${(Number.parseFloat(style.textIndent) || 0) - moved}px!important`)
@@ -554,7 +562,7 @@ export class DocumentSnapshotter {
           if (option.hasAttribute('value')) local.push(` value="${escapeXml(option.value)}"`)
           if (option.selected) local.push(' selected=""')
         } else if (name === 'textarea') {
-          text = (element as HTMLTextAreaElement).value
+          text = withCaret((element as HTMLTextAreaElement).value)
         } else if (name === 'progress' || name === 'meter' || name === 'li' || name === 'button') {
           const value = element.getAttribute('value')
           if (value !== null) attributes.push(` value="${escapeXml(value)}"`)
@@ -695,7 +703,7 @@ export class DocumentSnapshotter {
     const reset =
       '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}' +
       '::-webkit-scrollbar{display:none}'
-    const common = escapeXml([FOCUS_RING, GECKO_CONTROLS, css, ...shadowCss, reset].join('\n'))
+    const common = escapeXml([CARET_FONT, FOCUS_RING, GECKO_CONTROLS, css, ...shadowCss, reset].join('\n'))
     const clipFor = (layer: Layer) =>
       `[${STATE.owner}="${layer.id}"]:where(:not([${STATE.owner}="${layer.id}"] *))` +
       // Hidden ancestors would otherwise pass their visibility on.

@@ -1,7 +1,7 @@
 import { DoubleSide, Mesh, MeshBasicMaterial, PlaneGeometry } from 'three'
 import type { DomScene } from './dom-scene'
 import type { LayerView } from './dom-scene'
-import { fieldScroll } from './field-writer'
+import { fieldCaret, fieldScroll, paintsCaret } from './field-writer'
 import { OWN_UI } from './snapshot'
 import type { TextEditor } from './text-editor'
 
@@ -157,13 +157,18 @@ class FieldText {
   }
 }
 
-/** The blinking text cursor of the field edited with the keyboard in the scene. */
+/**
+ * The text cursor of the field edited with the keyboard in the scene. Where it
+ * can, the page's image shows it as part of the text; it blinks as a mesh of its
+ * own in empty fields and those that cannot hold it.
+ */
 export class FieldCaret {
   readonly mesh = new Mesh(
     new PlaneGeometry(1, 1),
     new MeshBasicMaterial({ side: DoubleSide, transparent: true, depthWrite: false }),
   )
   private text: FieldText | null = null
+  private dom: DomScene | null = null
   private shown = { value: '', offset: -1, captures: -1 }
   private since = 0
   private found = false
@@ -213,10 +218,10 @@ export class FieldCaret {
     const { edges, field } = text
     const shown = value.trim()
     // Text that was scrolled is cut off; the last fit is the best there is.
-    if (!edges || !shown || fieldScroll.get(field)) return
-    const first = value.indexOf(shown)
-    const start = text.placeOf(first)
-    const end = text.placeOf(first + shown.length)
+    // A cursor beyond spaces would count as the end of the letters.
+    if (!edges || !shown || shown !== value || fieldScroll.get(field)) return
+    const start = text.placeOf(0)
+    const end = text.placeOf(shown.length)
     if (!start || !end || end.x > edges[1]) return
     const margin = Math.min(2, edges[0] - field.clientLeft)
     const ink = dom.inkWithin(view, {
@@ -245,6 +250,11 @@ export class FieldCaret {
       return
     }
     let { value, offset } = editor
+    this.dom = dom
+    if (paintsCaret(editor.field) && fieldCaret.get(editor.field) !== offset) {
+      fieldCaret.set(editor.field, offset)
+      dom.invalidate()
+    }
     // New letters appear with the next image of the page. Until then the cursor
     // belongs to the older ones, or it would run ahead where painting takes long.
     const painted = dom.paintedField
@@ -258,7 +268,7 @@ export class FieldCaret {
       if (changed) this.since = now
       this.found = this.place(dom, editor, value, offset)
     }
-    mesh.visible = this.found && Math.floor((now - this.since) / BLINK) % 2 === 0
+    mesh.visible = this.found && !(value && paintsCaret(editor.field)) && Math.floor((now - this.since) / BLINK) % 2 === 0
   }
 
   private place(dom: DomScene, editor: TextEditor, value: string, offset: number): boolean {
@@ -309,7 +319,11 @@ export class FieldCaret {
   }
 
   clear() {
-    if (this.text) fieldScroll.delete(this.text.field)
+    if (this.text) {
+      fieldScroll.delete(this.text.field)
+      if (fieldCaret.delete(this.text.field)) this.dom?.invalidate()
+    }
+    this.dom = null
     this.text?.dispose()
     this.text = null
     this.shown = { value: '', offset: -1, captures: -1 }
