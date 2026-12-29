@@ -40,6 +40,8 @@ export interface Layer {
   visible: boolean
   /** Sticks out of an ancestor that would cut it off. */
   open?: boolean
+  /** A slider that is being moved; see `createHeldLayer()`. */
+  held?: boolean
 }
 
 const VISIBLE_MIN = 0.5
@@ -333,6 +335,39 @@ export function createElementLayer(
     ],
     opacity: 1, // Already part of the painted pixels.
     visible: w >= VISIBLE_MIN && h >= VISIBLE_MIN && style.visibility === 'visible',
+  }
+}
+
+/** Room around a slider for a handle or shadow larger than its box. */
+const HELD_MARGIN = 24
+
+/**
+ * While a slider is moved it gets a plane of its own, flat on the one it belongs
+ * to, so that following the hand does not take new pixels for the whole page.
+ */
+export function createHeldLayer(
+  win: Window, id: number, element: Element, style: CSSStyleDeclaration, owner: Layer, page: Layer,
+): Layer {
+  const layer = createElementLayer(win, id, element, style, owner, page)
+  const { rect, matrix, live, parent } = layer
+  const m = HELD_MARGIN
+  const wide = { x: rect.x - m, y: rect.y - m, w: rect.w + 2 * m, h: rect.h + 2 * m }
+  // `--xr-back` is that of the plane it belongs to; it applies only once.
+  const back = new (win as unknown as typeof globalThis).DOMMatrix().translate(0, 0, parent!.z - layer.z)
+  return {
+    ...layer,
+    held: true,
+    meta: null,
+    rect: wide,
+    origin: wide,
+    clip: intersect(wide, page.region!),
+    paint: intersect(wide, around(page.region!, page.rect)),
+    matrix: back.multiply(matrix).translate(-m, -m),
+    live: live.translate(-m, -m),
+    z: parent!.z,
+    depth: 0,
+    material: 'none',
+    radii: [0, 0, 0, 0],
   }
 }
 

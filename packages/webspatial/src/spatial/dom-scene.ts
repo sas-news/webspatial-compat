@@ -18,7 +18,7 @@ import {
   Vector4,
 } from 'three'
 import type { Object3D, Ray } from 'three'
-import { createElementLayer, overlaps, viewportSize, windowRegion } from './layers'
+import { createElementLayer, createHeldLayer, overlaps, viewportSize, windowRegion } from './layers'
 import type { Layer, Rect } from './layers'
 import { POINTS_PER_METER, getRegistry } from './registry'
 import { ResourceCache } from './resources'
@@ -197,6 +197,14 @@ export class DomScene {
   readonly edges = [new Plane(), new Plane()]
   private fieldText: string | null = null
   private states: PointerStates = { hover: new Set(), active: new Set() }
+  /** Everything under a pressed pointer, whether it looks different or not. */
+  private pressed: ReadonlySet<Element> = new Set()
+  /** The slider that was moved last, and whether it still is. */
+  private slider: Element | null = null
+  private held: Element | null = null
+  /** Other planes wait for new pixels while a slider follows the hand. */
+  private othersWait = false
+  private othersAt = 0
 
   constructor(
     readonly win: Window,
@@ -237,6 +245,14 @@ export class DomScene {
       'transitionend', 'animationend',
     ]) listen(doc, type)
     listen(win, 'resize')
+    const slid = ({ target }: Event) => {
+      const { localName, type } = target as HTMLInputElement
+      if (localName !== 'input' || type !== 'range') return
+      this.slider = target as Element
+      this.updateHeld()
+    }
+    doc.addEventListener('input', slid, true)
+    this.cleanup.push(() => doc.removeEventListener('input', slid, true))
     const told = ({ target }: Event) => {
       const element = target === doc ? doc.scrollingElement : target as Element
       if (element) this.untold.delete(element)
@@ -254,7 +270,7 @@ export class DomScene {
 
   /** The page is being repainted, or waits for it. */
   get isBusy() {
-    return this.busy
+    return this.busy || this.capturing !== null
   }
 
   get textures() {
@@ -297,7 +313,24 @@ export class DomScene {
     if (page && win.scrollY !== before) this.scrolled(page)
   }
 
+  private updateHeld() {
+    const { slider } = this
+    const held = slider && this.pressed.has(slider) ? slider : null
+    if (!held) this.slider = this.pressed.size > 0 ? slider : null
+    if (held === this.held) return
+    this.held = held
+    this.othersAt = 0
+    this.dirty = true
+  }
+
+  /** The last capture painted only the slider that is being moved. */
+  get wasPartial() {
+    return this.othersWait
+  }
+
   setPointerStates(states: PointerStates) {
+    this.pressed = states.active
+    this.updateHeld()
     const next = this.snapshotter.relevant(states)
     const same = (a: ReadonlySet<Element>, b: ReadonlySet<Element>) =>
       a.size === b.size && [...a].every(element => b.has(element))
@@ -325,7 +358,7 @@ export class DomScene {
         this.dirty = true
         return
       }
-      const next = createElementLayer(
+      const next = (layer.held ? createHeldLayer : createElementLayer)(
         win, layer.id, element, win.getComputedStyle(element), parent, page,
       )
       const { matrix, live, z, rect, clip } = next
@@ -365,8 +398,9 @@ export class DomScene {
       else this.moved = this.dirty = true
     }
     if (this.moved) this.relayout()
-    if (this.busy || now < this.nextCapture) return
-    if (!this.dirty && !this.live && !this.restyled) return
+    if (this.isBusy || now < this.nextCapture) return
+    const others = this.othersWait && now >= this.othersAt
+    if (!this.dirty && !this.live && !this.restyled && !others) return
     this.busy = true
     setTimeout(() => {
       void this.capture()
@@ -379,19 +413,29 @@ export class DomScene {
         .finally(() => {
           this.busy = false
           // Adaptive: spend at most about a third of the time on mirroring.
-          this.nextCapture = performance.now() + Math.max(30, this.lastCost * 2)
+          // A slider alone is little work, and its delay is felt in the hand.
+          this.nextCapture = performance.now() + Math.max(30, this.lastCost * (this.othersWait ? 1 : 2))
         })
     }, 0)
   }
 
-  async capture(): Promise<void> {
+  /** One at a time: an older one ending last would put back what has changed since. */
+  capture(): Promise<void> {
+    this.capturing ??= this.captureNow().finally(() => {
+      this.capturing = null
+    })
+    return this.capturing
+  }
+  private capturing: Promise<void> | null = null
+
+  private async captureNow(): Promise<void> {
     if (this.disposed) return
     const started = performance.now()
     const { win } = this
     let { snapshot } = this
     if (this.dirty || this.live || !snapshot) {
       this.dirty = false
-      snapshot = this.snapshotter.capture(this.states, this.headVersion)
+      snapshot = this.snapshotter.capture(this.states, this.headVersion, this.held)
       this.snapshot = snapshot
       this.live = snapshot.live
       this.width = snapshot.layers[0]!.rect.w
@@ -406,8 +450,11 @@ export class DomScene {
 
     // Only planes with new pixels are painted. All images are decoded first and
     // then drawn together with the new geometry.
+    const slider = snapshot.layers.find(layer => layer.held)
+    const partial = slider !== undefined && started < this.othersAt &&
+      snapshot.sheets.flat().every(({ element }) => this.surfaces.has(element))
     const jobs = await Promise.all(
-      snapshot.sheets.map(async members => {
+      (partial ? [[slider]] : snapshot.sheets).map(async members => {
         const changed = members
           .map(layer => ({ layer, key: snapshot.layerKey(layer) }))
           .filter(({ layer, key }) => this.surfaces.get(layer.element)?.key !== key)
@@ -433,6 +480,8 @@ export class DomScene {
     }
     this.apply(snapshot)
     this.lastCost = performance.now() - started
+    this.othersWait = partial
+    if (!partial) this.othersAt = performance.now() + Math.max(300, this.lastCost * 4)
     this.captures += 1
   }
 

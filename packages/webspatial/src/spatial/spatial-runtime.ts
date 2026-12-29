@@ -1732,7 +1732,7 @@ export function createWebXrRuntime(
         captures.count += 1
         captures.total += dom.lastCost
         captures.worst = Math.max(captures.worst, dom.lastCost)
-        if (quality.capture(time, dom.lastCost)) applyQuality()
+        if (!dom.wasPartial && quality.capture(time, dom.lastCost)) applyQuality()
       }
       if (holder.visible || dom?.captures === 0) dom?.update(now)
       pump?.pump()

@@ -1119,6 +1119,76 @@ const checks = {
     assert.ok(red > 2000, `${red} red pixels`)
   }),
 
+  'a slider follows the hand on a plane of its own, and looks the same': inXr(async page => {
+    await repainted(page, () => page.evaluate(() => {
+      const style = document.createElement('style')
+      style.textContent = `#slide{appearance:none;display:block;width:500px;height:8px;margin:60px 40px;background:#888}
+        #slide::-webkit-slider-thumb{appearance:none;width:40px;height:40px;background:#f00}`
+      document.head.append(style)
+      document.body.innerHTML = `<div class="card" style="--xr-back:40;position:absolute;left:300px;top:250px;background:#fff">
+        <input id="slide" type="range" value="10"><div id="bar" style="height:30px;width:10%;background:#00f"></div></div>`
+      document.querySelector('#slide').oninput = ({ target }) => {
+        document.querySelector('#bar').style.width = `${target.value}%`
+      }
+    }))
+    const planes = () => page.evaluate(() => window.compat.getScenes()[0].planes)
+    /** Number and middle of the pixels of the handle, and number of those of the bar. */
+    const look = async () => page.evaluate(async shot => {
+      const image = new Image()
+      image.src = shot
+      await image.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = image.width
+      canvas.height = image.height
+      const context = canvas.getContext('2d')
+      context.drawImage(image, 0, 0)
+      const { data } = context.getImageData(0, 0, image.width, image.height)
+      let [red, x, y, blue] = [0, 0, 0, 0]
+      for (let i = 0; i < data.length; i += 4) {
+        const [r, g, b] = data.subarray(i, i + 3)
+        if (r > 200 && g < 60 && b < 60) {
+          red += 1
+          x += (i / 4) % image.width
+          y += Math.floor(i / 4 / image.width)
+        } else if (b > 200 && r < 60 && g < 60) blue += 1
+      }
+      return { red, x: x / red, y: y / red, blue }
+    }, await picture(page))
+    /** What is seen once it no longer changes. */
+    const still = async () => {
+      let last = await look()
+      for (let i = 0; i < 15; i += 1) {
+        await settle(page, 10)
+        const now = await look()
+        if (now.red === last.red && now.blue === last.blue && now.x === last.x) return now
+        last = now
+      }
+      return last
+    }
+    const first = await still()
+    const before = await planes()
+    await aim(page, '#slide', { at: [0.1, 0.5] })
+    await settle(page, 3)
+    await trigger(page, 1)
+    await settle(page, 4)
+    await aim(page, '#slide', { at: [0.8, 0.5] })
+    await page.waitForFunction(n => window.compat.getScenes()[0].planes === n, before + 1)
+    const held = await still()
+    await shot(page, 'slider-held')
+    await trigger(page, 0)
+    await page.waitForFunction(n => window.compat.getScenes()[0].planes === n, before)
+    const after = await still()
+    await shot(page, 'slider-released')
+    const seen = JSON.stringify({ first, held, after })
+    assert.equal(await page.inputValue('#slide'), '80')
+    assert.ok(first.red > 300 && held.x - first.x > 50, seen)
+    // One whole handle, although it is larger than the slider's box.
+    for (const { red } of [held, after]) assert.ok(Math.abs(red / first.red - 1) < 0.15, seen)
+    assert.ok(Math.hypot(held.x - after.x, held.y - after.y) < 1.5, seen)
+    // The rest of the page follows while the slider is still held.
+    assert.ok(held.blue > first.blue * 4 && Math.abs(held.blue / after.blue - 1) < 0.1, seen)
+  }),
+
   '3D content that scrolls away is not loaded again': inXr(async page => {
     let loads = 0
     page.on('request', request => { if (/\.glb/.test(request.url())) loads += 1 })

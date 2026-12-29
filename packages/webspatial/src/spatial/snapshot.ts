@@ -11,7 +11,7 @@ import { CARET_FONT, CARET_LETTER } from './caret-font'
 import { fieldCaret, fieldScroll, isTextInput } from './field-writer'
 import {
   assignSheets,
-  createElementLayer,
+  createElementLayer, createHeldLayer,
   createRootLayer,
   isSpatialElement,
   pageScroll,
@@ -23,6 +23,8 @@ import { getRegistry } from './registry'
 import type { ResourceCache } from './resources'
 
 const XHTML = 'http://www.w3.org/1999/xhtml'
+/** Not one of the numbers that other planes get. */
+const HELD_ID = -1
 const VOID = new Set([
   'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta',
   'source', 'track', 'wbr',
@@ -282,7 +284,8 @@ export class DocumentSnapshotter {
   }
   private lastBand: Band | null = null
 
-  capture(states: PointerStates, headVersion: number): Snapshot {
+  /** `held`: a slider to put on a plane of its own. */
+  capture(states: PointerStates, headVersion: number, held: Element | null = null): Snapshot {
     const { win, resources, options } = this
     const doc = win.document
     const registry = getRegistry(win)
@@ -302,6 +305,7 @@ export class DocumentSnapshotter {
     // For layerKey(): text and local attributes only repaint the planes they are in.
     const tags: string[] = []
     const texts: string[][] = [[]]
+    let nextId = 1
     /** Where each element's state attributes go in `out`. */
     const slots = new Map<Element, { index: number; owner: Layer }>()
     /** Local attributes by element. */
@@ -407,7 +411,8 @@ export class DocumentSnapshotter {
         owner.meta?.kind !== 'attachment' &&
         isSpatialElement(element, style, parentStyle, meta, options.cssDiscovery)
       ) {
-        layer = createElementLayer(win, layers.length, element, style, owner, page)
+        layer = createElementLayer(win, nextId, element, style, owner, page)
+        nextId += 1
         layers.push(layer)
         const { x, y, w, h } = layer.rect
         if (x < 0 || y < 0 || x + w > viewport.w || y + h > viewport.h) {
@@ -435,7 +440,14 @@ export class DocumentSnapshotter {
             layer.open = true
           }
         }
-        texts.push([])
+        texts[layer.id] = []
+        isLayer = true
+      } else if (element === held && !hidden && owner.meta?.kind !== 'attachment') {
+        // Its id leaves those of the others, and so their pixels, as they were.
+        layer = createHeldLayer(win, HELD_ID, element, style, owner, page)
+        layers.push(layer)
+        texts[owner.id]!.push('held')
+        texts[layer.id] = []
         isLayer = true
       }
 
@@ -658,7 +670,7 @@ export class DocumentSnapshotter {
       const written = `<${name}${attributes.join('')}`
       const tag = caret === undefined ? written : plainField(written)
       const own = local.join('')
-      tags.push(tag)
+      tags.push(layer.held ? tag.replace(` ${STATE.owner}="${layer.id}"`, ` ${STATE.owner}="${owner.id}"`) : tag)
       if (own) {
         texts[layer.id]!.push(`<${tags.length}${own}`)
         owns.set(element, own)
@@ -782,7 +794,8 @@ export class DocumentSnapshotter {
     const clipFor = (layer: Layer) =>
       `[${STATE.owner}="${layer.id}"]:where(:not([${STATE.owner}="${layer.id}"] *))` +
       // Hidden ancestors would otherwise pass their visibility on.
-      `{visibility:visible!important;clip-path:inset(0 round ${layer.radii.map(r => `${r}px`).join(' ')})!important}`
+      `{visibility:visible!important${layer.held ? ''
+        : `;clip-path:inset(0 round ${layer.radii.map(r => `${r}px`).join(' ')})!important`}}`
 
     if (this.subjectsOf !== common) {
       this.subjectsOf = common
@@ -944,7 +957,9 @@ class ImageFonts {
     // Only drawing makes the browser ask for them.
     this.draw(image, 1, 1)
     await pause(this.delay)
-    const key = `${source.indexOf('<foreignObject')}${/[\u{10fffb}-\u{10fffd}]/u.test(source)}`
+    // The styles without those for the planes in the image.
+    const styles = source.indexOf(`[${STATE.owner}]:not(:is(`) - source.indexOf('<style>')
+    const key = `${styles} ${/[\u{10fffb}-\u{10fffd}]/u.test(source)}`
     const times = this.watched.get(key) ?? 0
     if (times >= 3) return
     this.watched.set(key, times + 1)
