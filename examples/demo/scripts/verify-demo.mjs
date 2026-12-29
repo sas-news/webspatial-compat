@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
+import { availableParallelism } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { aim, click, enter, launch, screenshot, serve, settle, trigger, type } from '../../webspatial-site/scripts/harness.mjs'
 
@@ -186,28 +187,41 @@ const checks = {
   },
 
   async "space: the browser's own button enters"({ page }) {
+    await page.addInitScript(() => {
+      if (!navigator.xr?.offerSession) return
+      const { offerSession } = navigator.xr
+      navigator.xr.offerSession = function (...args) {
+        window.offered = true
+        return offerSession.apply(this, args)
+      }
+    })
     await page.goto(site.url)
-    await page.waitForFunction(() => window.compat)
-    await settle(page)
+    await page.waitForFunction(() => window.offered, null, { timeout: 15000 })
+    await settle(page, 3)
     await page.evaluate(() => window.xrDevice.grantOfferedSession())
-    await page.waitForFunction(() => window.compat.getState().status === 'active')
+    await page.waitForFunction(() => window.compat.getState().status === 'active', null, { timeout: 15000 })
   },
 }
 
 const wanted = process.argv[2] ?? ''
-const results = await Promise.all(Object.entries(checks).filter(([name]) => name.includes(wanted)).map(async ([name, check]) => {
-  const session = await launch({ xr: name.startsWith('space') })
-  try {
-    await check(session)
-    assert.deepEqual(session.problems, [])
-    console.log(`ok   ${name}`)
-    return true
-  } catch (error) {
-    console.log(`FAIL ${name}\n     ${error.message}`)
-    return false
-  } finally {
-    await session.browser.close()
+const queue = Object.entries(checks).filter(([name]) => name.includes(wanted))
+let failed = 0
+// Independent browsers; more than this at a time keep each other from working.
+await Promise.all(Array.from({ length: Math.max(2, Math.floor(availableParallelism() / 2)) }, async () => {
+  for (let next = queue.shift(); next; next = queue.shift()) {
+    const [name, check] = next
+    const session = await launch({ xr: name.startsWith('space') })
+    try {
+      await check(session)
+      assert.deepEqual(session.problems, [])
+      console.log(`ok   ${name}`)
+    } catch (error) {
+      failed += 1
+      console.log(`FAIL ${name}\n     ${error.message}`)
+    } finally {
+      await session.browser.close()
+    }
   }
 }))
 site.close()
-process.exit(results.every(Boolean) ? 0 : 1)
+process.exit(failed ? 1 : 0)
