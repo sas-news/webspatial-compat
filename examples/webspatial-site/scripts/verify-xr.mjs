@@ -73,11 +73,15 @@ const FIELDS = {
 /** Changes the page and waits until the change is painted in space. */
 async function repainted(page, change) {
   const count = () => page.evaluate(() => window.compat.getDiagnostics().captures)
-  // One that is under way may not have the change yet.
   const before = await count()
   await change()
   await page.waitForFunction(n => window.compat.getDiagnostics().captures >= n, before + 1, { timeout: 15000 })
-  await settle(page, 6)
+  // That one may have been under way before the change; the last one has it.
+  for (let last = -1, now = await count(), i = 0; last !== now && i < 12; i += 1) {
+    await settle(page, 8)
+    last = now
+    now = await count()
+  }
 }
 
 /** From a hand at the side, as a visitor does it, not straight in front of the field. */
@@ -1089,7 +1093,7 @@ const checks = {
     assert.equal(await page.evaluate(() => document.querySelector('#low').dataset.pressed), '1')
     await shot(page, 'centred')
     // The colour of the button, as it reaches the eye.
-    const red = await page.evaluate(async shot => {
+    const redIn = shot => page.evaluate(async shot => {
       const image = new Image()
       image.src = shot
       await image.decode()
@@ -1102,7 +1106,12 @@ const checks = {
       let count = 0
       for (let i = 0; i < data.length; i += 4) if (data[i] > 200 && data[i + 1] < 60 && data[i + 2] < 60) count += 1
       return count
-    }, await picture(page))
+    }, shot)
+    let red = 0
+    for (let i = 0; i < 10 && red <= 2000; i += 1) {
+      if (i) await settle(page, 10)
+      red = await redIn(await picture(page))
+    }
     assert.ok(red > 2000, `${red} red pixels`)
   }),
 
