@@ -98,6 +98,7 @@ async function pressInField(page, id) {
     document.body.append(box)
   }, [id, FIELDS[id]]))
   const wrong = []
+  let presses = 0
   for (const wanted of [9, 0]) {
     // Where the page itself sets this place, from a copy of ordinary text.
     const at = await page.evaluate(([id, wanted]) => {
@@ -127,12 +128,15 @@ async function pressInField(page, id) {
     await aim(page, selector, { at, lift: 0, beside: [0.35, -0.3] })
     await settle(page, 3)
     await trigger(page, 1)
-    await settle(page, 2)
+    await settle(page, 4)
     // Pulling the trigger moves the hand.
     await page.evaluate(() => { window.xrDevice.controllers.right.position.x -= 0.009 })
-    await settle(page, 1)
+    await settle(page, 3)
     await trigger(page, 0)
-    await settle(page, 14)
+    await page.waitForFunction(() => window.compat.locateKey('q'), null, { timeout: 15000 })
+    await page.waitForFunction((n) => window.compat.getDiagnostics().events
+      .filter(event => event.includes('field pressed')).length >= n, presses += 1, { timeout: 15000 })
+    await settle(page, 4)
     const placed = () => page.evaluate(selector => {
       const field = document.querySelector(selector)
       return [field.value ?? field.textContent, field.selectionStart]
