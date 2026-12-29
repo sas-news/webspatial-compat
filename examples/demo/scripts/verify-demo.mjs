@@ -115,7 +115,8 @@ const checks = {
           if (url.startsWith('data:image/svg+xml')) {
             const markup = decodeURIComponent(url.slice(url.indexOf(',') + 1))
             const field = /<input[^>]* id="text"[^>]*>/.exec(markup)
-            if (field) window.painted = { value: / value="([^"]*)"/.exec(field[0])?.[1], markup }
+            const shown = field && / (?:value|placeholder)="([^"]*\u{10fffd}[^"]*)"/u.exec(field[0])?.[1]
+            if (shown) window.painted = { value: shown, markup }
           }
           set.call(this, url)
         },
@@ -127,6 +128,8 @@ const checks = {
     await click(page, '#text', { lift: 80 })
     const shows = value => page.waitForFunction(
       value => window.painted?.value === value.replace('|', '\u{10fffd}'), value, { timeout: 15000 })
+      .catch(async () => assert.fail(`${JSON.stringify(await page.evaluate(() => window.painted?.value))} instead of ${value}`))
+    await shows('|Beach, after the storm')
     await type(page, [...'will'])
     await shows('will|')
     await type(page, ['bksp'])

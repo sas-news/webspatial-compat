@@ -8,7 +8,7 @@ import {
 } from './css'
 import type { FlattenContext } from './css'
 import { CARET_FONT, CARET_LETTER } from './caret-font'
-import { fieldCaret, fieldScroll, paintsCaret } from './field-writer'
+import { fieldCaret, fieldScroll, isTextInput } from './field-writer'
 import {
   assignSheets,
   createElementLayer,
@@ -55,6 +55,13 @@ export interface Snapshot {
   sheets: Layer[][]
   /** SVG markup that paints the given planes, which must not overlap. */
   source(members: readonly Layer[]): { markup: string; region: Rect }
+  /**
+   * SVG markup of the region around a text field, with another text in it: the
+   * one `write` makes of each piece. Null when the field is not in the snapshot.
+   */
+  fieldSource(
+    field: Element, region: Rect, write: (text: string, start: number) => string, shift: number,
+  ): string | null
   /** Changes whenever the pixels of a plane may; cheaper than its markup. */
   layerKey(layer: Layer): string
   /** Applies new pointer states without reading the document again. */
@@ -153,6 +160,27 @@ export function stateSubjects(css: string): string[] | null {
   }
   return [...subjects]
 }
+
+/** The letters of caret-font.ts in the middle of any text. */
+const ownLetter = (letter: string) =>
+  `<sc-caret style="all:unset;font-family:sc-caret">${letter}</sc-caret>`
+
+/** A field that shows what is not a letter it takes, and does not check or hide it. */
+const TYPES = 'email|url|number|password'
+const plainField = (tag: string) => tag
+  .replace(new RegExp(` type="(${TYPES})"`, 'i'), (_, type: string) => ` data-sc-type="${type.toLowerCase()}"`)
+  .replace(/ pattern="[^"]*"/, '')
+const plainFieldRules = (css: string) => css.replace(
+  new RegExp(`\\[\\s*type\\s*=\\s*(["']?)(${TYPES})\\1\\s*(i\\s*)?\\]`, 'gi'),
+  (rule, _, type: string) => `:is(${rule},[data-sc-type="${type.toLowerCase()}"])`,
+)
+
+/** What a field shows of its text. */
+export const shownText = (field: Element, text: string) =>
+  (isTextInput(field) && field.type === 'password' ? '\u2022'.repeat(text.length) : text)
+
+const withStyle = (own: string, css: string) => (own.endsWith('"') && own.includes(' style="')
+  ? `${own.slice(0, -1)};${escapeXml(css)}"` : `${own} style="${escapeXml(css)}"`)
 
 /** The browser's own ring around a field being typed into; any style of the site wins. */
 const FOCUS_RING =
@@ -278,6 +306,15 @@ export class DocumentSnapshotter {
     const slots = new Map<Element, { index: number; owner: Layer }>()
     /** Local attributes by element. */
     const owns = new Map<Element, string>()
+    /** Where the text of each field is in `out`; `input`s have it in an attribute. */
+    const fields = new Map<Element, {
+      layer: Layer
+      tag: number
+      font: string
+      pieces: Array<{ index: number; text: string; start: number; wrap: (content: string) => string }>
+    }>()
+    /** The field around the current node whose text consists of nodes. */
+    let rich: { pieces: { index: number; text: string; start: number; wrap: (content: string) => string }[]; length: number; caret: number | null } | null = null
     let current = states
     let live = false
 
@@ -408,10 +445,11 @@ export class DocumentSnapshotter {
       /** Attributes that can only affect the pixels of this plane and planes in it. */
       const local: string[] = []
       const inline: string[] = []
+      const isField = !hidden && isHtml && (name === 'textarea' || isTextInput(element))
+      const caret = isField ? fieldCaret.get(element) : undefined
       /** The browser sets the cursor like any letter, so it is always at the right one. */
       const withCaret = (value: string) => {
-        const caret = fieldCaret.get(element)
-        if (caret === undefined || !value || !paintsCaret(element)) return value
+        if (caret === undefined) return value
         inline.push(`font-family:${style.fontFamily},sc-caret!important`)
         return value.slice(0, caret) + CARET_LETTER + value.slice(caret)
       }
@@ -420,7 +458,8 @@ export class DocumentSnapshotter {
         if (key === 'style' || key.startsWith('on') || key.startsWith('data-sc-')) continue
         if (isHtml && (key === 'src' || key === 'srcset' || key === 'sizes' ||
           key === 'autofocus' || key === 'loading' || key === 'value' ||
-          key === 'checked' || key === 'selected' || key === 'poster')) continue
+          key === 'checked' || key === 'selected' || key === 'poster' ||
+          (key === 'placeholder' && caret === 0 && !(html as HTMLInputElement).value))) continue
         if (attribute.namespaceURI === 'http://www.w3.org/1999/xlink') {
           attributes.push(` xlink:${attribute.localName}="${escapeXml(value)}"`)
         } else if (ATTRIBUTE_NAME.test(key) && key !== 'xmlns') {
@@ -547,10 +586,16 @@ export class DocumentSnapshotter {
           inline.push('background:rgba(127,127,127,.25)')
         } else if (name === 'input') {
           const input = element as HTMLInputElement
-          if (input.type !== 'file') local.push(` value="${escapeXml(withCaret(input.value))}"`)
+          const { placeholder } = input
+          // In an empty field the cursor stands before the hint.
+          const hinted = caret !== undefined && !input.value && placeholder
+          if (hinted) local.push(` placeholder="${escapeXml(withCaret(placeholder))}"`)
+          else if (input.type !== 'file') {
+            local.push(` value="${escapeXml(withCaret(caret === undefined ? input.value : shownText(input, input.value)))}"`)
+          }
           if (input.checked) local.push(' checked=""')
           const moved = fieldScroll.get(element)
-          if (moved) inline.push(`text-indent:${(Number.parseFloat(style.textIndent) || 0) - moved}px!important`)
+          if (moved) inline.push(`text-align:start!important;text-indent:${-moved}px!important`)
           if (/^(checkbox|radio)$/.test(input.type) && style.appearance !== 'none') {
             attributes.push(` data-sc-native="${input.type}"`)
           }
@@ -562,7 +607,11 @@ export class DocumentSnapshotter {
           if (option.hasAttribute('value')) local.push(` value="${escapeXml(option.value)}"`)
           if (option.selected) local.push(' selected=""')
         } else if (name === 'textarea') {
-          text = withCaret((element as HTMLTextAreaElement).value)
+          const { value, placeholder } = element as HTMLTextAreaElement
+          if (caret !== undefined && !value && placeholder) {
+            local.push(` placeholder="${escapeXml(withCaret(placeholder))}"`)
+            text = ''
+          } else text = withCaret(value)
         } else if (name === 'progress' || name === 'meter' || name === 'li' || name === 'button') {
           const value = element.getAttribute('value')
           if (value !== null) attributes.push(` value="${escapeXml(value)}"`)
@@ -606,7 +655,8 @@ export class DocumentSnapshotter {
       if (namespace !== parentNamespace) {
         attributes.push(` xmlns="${escapeXml(namespace)}"`)
       }
-      const tag = `<${name}${attributes.join('')}`
+      const written = `<${name}${attributes.join('')}`
+      const tag = caret === undefined ? written : plainField(written)
       const own = local.join('')
       tags.push(tag)
       if (own) {
@@ -616,6 +666,12 @@ export class DocumentSnapshotter {
       // Scrolling moves planes; it does not change what is on them.
       const root = scrolled && element === doc.documentElement
       slots.set(element, { index: out.length + 1, owner: layer })
+      const outer = rich
+      if (isField) fields.set(element, { layer, tag: out.length, font: style.fontFamily, pieces: [] })
+      else if (isHtml && html.isContentEditable && !element.parentElement?.isContentEditable) {
+        rich = { pieces: [], length: 0, caret: fieldCaret.get(element) ?? null }
+        fields.set(element, { layer, tag: out.length, font: '', pieces: rich.pieces })
+      }
       out.push(tag, stateOf(element), root
         ? own.includes(' style="')
           ? own.replace(' style="', ` style="${scrolled};`)
@@ -643,6 +699,13 @@ export class DocumentSnapshotter {
           element.shadowRoot ?? element, layer, style, namespace, offset,
         )
       }
+      if (rich !== outer) {
+        if (rich!.caret !== null) {
+          out.push(ownLetter(CARET_LETTER))
+          texts[layer.id]!.push(CARET_LETTER)
+        }
+        rich = outer
+      }
       out.push(`</${name}>`)
     }
 
@@ -662,13 +725,23 @@ export class DocumentSnapshotter {
         if (node.nodeType === 1) {
           visit(node as Element, owner, style, namespace, shift)
         } else if (node.nodeType === 3 && node.nodeValue) {
-          const content = escapeXml(node.nodeValue)
+          const { nodeValue: value } = node
+          let content = escapeXml(value)
+          const wrap = (inner: string) => (shift && value.trim()
+            ? `<span style="position:relative;left:${-shift.x}px;top:${-shift.y}px">${inner}</span>`
+            : inner)
+          if (rich) {
+            const start = rich.length
+            rich.length += value.length
+            rich.pieces.push({ index: out.length, text: value, start, wrap })
+            if (rich.caret !== null && rich.caret <= rich.length) {
+              const at = rich.caret - start
+              content = escapeXml(value.slice(0, at)) + ownLetter(CARET_LETTER) + escapeXml(value.slice(at))
+              rich.caret = null
+            }
+          }
           texts[owner.id]!.push(content, '|')
-          out.push(
-            shift && node.nodeValue.trim()
-              ? `<span style="position:relative;left:${-shift.x}px;top:${-shift.y}px">${content}</span>`
-              : content,
-          )
+          out.push(wrap(content))
         }
       }
     }
@@ -703,7 +776,9 @@ export class DocumentSnapshotter {
     const reset =
       '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}' +
       '::-webkit-scrollbar{display:none}'
-    const common = escapeXml([CARET_FONT, FOCUS_RING, GECKO_CONTROLS, css, ...shadowCss, reset].join('\n'))
+    const common = escapeXml(
+      [CARET_FONT, FOCUS_RING, GECKO_CONTROLS, plainFieldRules([css, ...shadowCss].join('\n')), reset].join('\n'),
+    )
     const clipFor = (layer: Layer) =>
       `[${STATE.owner}="${layer.id}"]:where(:not([${STATE.owner}="${layer.id}"] *))` +
       // Hidden ancestors would otherwise pass their visibility on.
@@ -721,6 +796,31 @@ export class DocumentSnapshotter {
       common, canvas, tags.join(''), ...(localReachesOut ? texts.map(part => part.join('')) : []),
     ].join('\n')
 
+    const markupOf = (members: readonly Layer[], region: Rect, content: readonly string[]) => {
+      const withPage = members.includes(page)
+      const shown = members
+        .map(layer => `[${STATE.owner}="${layer.id}"]`)
+        .join(',')
+      const only =
+        `[${STATE.owner}]:not(:is(${shown || 'none'})){visibility:hidden!important}` +
+        members.filter(layer => layer.element).map(clipFor).join('') +
+        (withPage ? '' :
+          `[${STATE.open}]{overflow:visible!important}[${STATE.open}~=flow]{display:flow-root!important}` +
+          `[${STATE.open}~=w]{min-width:0!important}[${STATE.open}~=h]{min-height:0!important}`)
+      // The background belongs to the document and scrolls with it.
+      const ground = pinned ? 'inset:0'
+        : `left:${-scrollX}px;top:${-scrollY}px;width:${Math.max(viewport.w, rootBox.width)}px;` +
+          `height:${Math.max(viewport.h, rootBox.height)}px`
+      return (
+        `${head(region)}${common}${escapeXml(only)}</style>` +
+        `<foreignObject x="${-region.x}" y="${-region.y}" style="overflow:visible" width="${viewport.w}" height="${viewport.h}">` +
+        (withPage
+          ? `<div xmlns="${XHTML}" style="position:absolute;${ground};z-index:-1;background:${escapeXml(canvas)}"></div>`
+          : '') +
+        `${content.join('')}</foreignObject></svg>`
+      )
+    }
+
     return {
       layers,
       sheets,
@@ -737,6 +837,29 @@ export class DocumentSnapshotter {
             (next.active.has(element) ? ` ${STATE.active}=""` : '')
         }
         current = next
+      },
+      fieldSource(field, region, write, shift) {
+        const found = fields.get(field)
+        if (!found) return null
+        const content = out.slice()
+        const { tag, font, pieces, layer } = found
+        if (font) {
+          const text = shownText(field, (field as HTMLInputElement).value)
+          const written = escapeXml(write(text, 0))
+          content[tag] = plainField(out[tag]!)
+          let own = out[tag + 2]!.replace(/ (value|placeholder)="[^"]*"/g, '')
+          own = withStyle(own, `font-family:${font},sc-caret!important` +
+            (shift ? `;text-align:start!important;text-indent:${-shift}px!important` : ''))
+          if (field.localName === 'input') own = ` value="${written}"${own}`
+          else content[tag + 4] = written
+          content[tag + 2] = own
+        } else {
+          for (const { index, text, start, wrap } of pieces) {
+            content[index] = wrap(escapeXml(write(text, start))
+              .replace(/[\u{10fffb}-\u{10fffd}]/gu, letter => ownLetter(letter)))
+          }
+        }
+        return markupOf([layer], region, content)
       },
       layerKey(layer) {
         const { rect, paint, origin, radii, open } = layer
@@ -770,29 +893,7 @@ export class DocumentSnapshotter {
           w: Math.max(...boxes.map(box => box.x + box.w)) - x,
           h: Math.max(...boxes.map(box => box.y + box.h)) - y,
         }
-        const withPage = members.includes(page)
-        const shown = members
-          .map(layer => `[${STATE.owner}="${layer.id}"]`)
-          .join(',')
-        const only =
-          `[${STATE.owner}]:not(:is(${shown || 'none'})){visibility:hidden!important}` +
-          members.filter(layer => layer.element).map(clipFor).join('') +
-          (withPage ? '' :
-            `[${STATE.open}]{overflow:visible!important}[${STATE.open}~=flow]{display:flow-root!important}` +
-            `[${STATE.open}~=w]{min-width:0!important}[${STATE.open}~=h]{min-height:0!important}`)
-        // The background belongs to the document and scrolls with it.
-        const ground = pinned ? 'inset:0'
-          : `left:${-scrollX}px;top:${-scrollY}px;width:${Math.max(viewport.w, rootBox.width)}px;` +
-            `height:${Math.max(viewport.h, rootBox.height)}px`
-        const markup = (
-          `${head(region)}${common}${escapeXml(only)}</style>` +
-          `<foreignObject x="${-region.x}" y="${-region.y}" style="overflow:visible" width="${viewport.w}" height="${viewport.h}">` +
-          (withPage
-            ? `<div xmlns="${XHTML}" style="position:absolute;${ground};z-index:-1;background:${escapeXml(canvas)}"></div>`
-            : '') +
-          `${out.join('')}</foreignObject></svg>`
-        )
-        return { markup, region }
+        return { markup: markupOf(members, region, out), region }
       },
     }
   }
@@ -805,6 +906,68 @@ export function pixelBounds({ paint }: Layer): Rect {
   return { x, y, w: Math.ceil(paint.x + paint.w) - x, h: Math.ceil(paint.y + paint.h) - y }
 }
 
+const pause = (ms: number) => new Promise(done => setTimeout(done, ms))
+
+/**
+ * Browsers call an image ready before the fonts in it are. Drawn then, it shows
+ * its text in another font, and nothing tells when that has changed.
+ */
+class ImageFonts {
+  /** Images that were watched, by the styles they have. */
+  private readonly watched = new Map<string, number>()
+  private context: CanvasRenderingContext2D | null = null
+  /** How long to wait where fonts are late in every image, not just in the first. */
+  private delay = 0
+  log: (text: string) => void = () => {}
+
+  private draw(image: HTMLImageElement, w: number, h: number) {
+    const context = this.context ??= image.ownerDocument.createElement('canvas')
+      .getContext('2d', { willReadFrequently: true })!
+    const { canvas } = context
+    canvas.width = w
+    canvas.height = h
+    context.drawImage(image, 0, 0, w, h)
+    return context
+  }
+
+  private look(image: HTMLImageElement) {
+    const scale = Math.min(1, 512 / Math.max(image.width, image.height))
+    const w = Math.max(1, Math.round(image.width * scale))
+    const h = Math.max(1, Math.round(image.height * scale))
+    const { data } = this.draw(image, w, h).getImageData(0, 0, w, h)
+    let sum = 0
+    for (const value of new Uint32Array(data.buffer)) sum = (Math.imul(sum, 31) + value) | 0
+    return sum
+  }
+
+  async ready(image: HTMLImageElement, source: string) {
+    // Only drawing makes the browser ask for them.
+    this.draw(image, 1, 1)
+    await pause(this.delay)
+    const key = `${source.indexOf('<foreignObject')}${/[\u{10fffb}-\u{10fffd}]/u.test(source)}`
+    const times = this.watched.get(key) ?? 0
+    if (times >= 3) return
+    this.watched.set(key, times + 1)
+    const started = performance.now()
+    let last = this.look(image)
+    let same = 0
+    let late = 0
+    for (let i = 0; i < 15 && same < 2; i += 1) {
+      await pause(16)
+      const now = this.look(image)
+      same = now === last ? same + 1 : 0
+      if (now !== last) late = performance.now() - started
+      last = now
+    }
+    if (!late) return
+    this.log(`fonts ${late.toFixed()} ms late in image ${times + 1}`)
+    if (times > 0) this.delay = Math.min(150, this.delay + late)
+  }
+}
+
+/** Shared by all pages: late fonts are a matter of the browser. */
+export const imageFonts = new ImageFonts()
+
 export async function loadImage(
   win: Window,
   source: string,
@@ -816,6 +979,7 @@ export async function loadImage(
   // A data URL (unlike a blob URL) leaves the canvas readable by WebGL.
   image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(source)}`
   await image.decode()
+  await imageFonts.ready(image, source)
   return image
 }
 

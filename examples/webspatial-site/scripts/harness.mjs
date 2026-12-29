@@ -99,9 +99,10 @@ export async function screenshot(page, path) {
 /**
  * Points a controller straight at an element from 25 cm in front of its plane.
  * `scene` is the index in getScenes(); `at` is a fraction of the element's box.
+ * `beside` moves the hand to the side by metres, still pointing at the same place.
  */
-export const aim = (page, selector, { hand = 'right', scene = 0, at = [0.5, 0.5], lift } = {}) =>
-  page.evaluate(({ selector, hand, scene, at, lift }) => {
+export const aim = (page, selector, { hand = 'right', scene = 0, at = [0.5, 0.5], lift, beside } = {}) =>
+  page.evaluate(({ selector, hand, scene, at, lift, beside }) => {
     const state = window.compat.getScenes()[scene]
     const frames = [...document.querySelectorAll('iframe[data-spatial-compat-scene]')]
     const win = frames.find(f => f.contentWindow.location.href === state.url && f.dataset.spatialCompatScene === state.name)
@@ -123,7 +124,17 @@ export const aim = (page, selector, { hand = 'right', scene = 0, at = [0.5, 0.5]
     const controller = window.xrDevice.controllers[hand]
     controller.position.set(...place(depth * unit + 0.25))
     controller.quaternion.set(0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2))
-  }, { selector, hand, scene, at, lift })
+    if (!beside) return
+    const target = place(depth * unit)
+    const from = place(depth * unit + 0.5)
+    from[0] += beside[0]
+    from[1] += beside[1]
+    const [dx, dy, dz] = target.map((v, i) => v - from[i])
+    const [p, w] = [Math.asin(dy / Math.hypot(dx, dy, dz)) / 2, Math.atan2(-dx, -dz) / 2]
+    controller.position.set(...from)
+    controller.quaternion.set(
+      Math.cos(w) * Math.sin(p), Math.sin(w) * Math.cos(p), -Math.sin(w) * Math.sin(p), Math.cos(w) * Math.cos(p))
+  }, { selector, hand, scene, at, lift, beside })
 
 export const trigger = (page, value, hand = 'right') =>
   page.evaluate(([v, h]) => window.xrDevice.controllers[h].updateButtonValue('trigger', v), [value, hand])

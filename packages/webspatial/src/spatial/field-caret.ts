@@ -1,340 +1,174 @@
-import { DoubleSide, Mesh, MeshBasicMaterial, PlaneGeometry } from 'three'
-import type { DomScene } from './dom-scene'
-import type { LayerView } from './dom-scene'
-import { fieldCaret, fieldScroll, paintsCaret } from './field-writer'
-import { OWN_UI } from './snapshot'
+import type { DomScene, TextPlace } from './dom-scene'
+import { fieldCaret, fieldScroll } from './field-writer'
+import { shownText } from './snapshot'
 import type { TextEditor } from './text-editor'
 
-const COPIED = [
-  'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch', 'fontVariant',
-  'fontFeatureSettings', 'fontKerning', 'letterSpacing', 'wordSpacing', 'lineHeight',
-  'textTransform', 'textIndent', 'textAlign', 'direction', 'tabSize',
-] as const
-const BLINK = 530
-/** Letters begin and end a little inside their advance width, in CSS px. */
-const BEARING = 3
-
-/** Relative to the field's border box, in CSS px. */
-interface Place {
-  x: number
-  y: number
-  height: number
-}
-
-/** Positions of the characters in a field. Browsers only tell them for ordinary text. */
-class FieldText {
-  private readonly host: HTMLElement | null = null
-  private readonly box: HTMLElement
-  private readonly tail: Text | null = null
-  private readonly single: boolean
-
-  constructor(readonly field: HTMLElement) {
-    const doc = field.ownerDocument
-    this.single = field.localName === 'input'
-    if (!this.single && field.localName !== 'textarea') {
-      this.box = field
-      return
-    }
-    const host = this.host = doc.createElement('div')
-    host.setAttribute(OWN_UI, '')
-    host.setAttribute('aria-hidden', 'true')
-    host.style.cssText =
-      'all:initial;position:fixed;left:0;top:0;width:0;height:0;overflow:hidden;visibility:hidden;pointer-events:none'
-    // Out of reach of the page's styles.
-    const root = host.attachShadow({ mode: 'open' })
-    const box = this.box = doc.createElement('div')
-    // Text exists at every position, also after a final line break.
-    const end = doc.createElement('span')
-    end.style.setProperty('-webkit-text-security', 'none')
-    end.append(this.tail = doc.createTextNode('\u200b'))
-    box.append(doc.createTextNode(''), end)
-    root.append(box)
-    doc.documentElement.append(host)
-  }
-
-  /** Lays the text out like the field does. */
-  layout(text: string) {
-    if (!this.host) return
-    const { field, box } = this
-    const style = field.ownerDocument.defaultView!.getComputedStyle(field)
-    for (const name of COPIED) box.style[name] = style[name]
-    const px = (value: string) => Number.parseFloat(value) || 0
-    const padding = [px(style.paddingLeft), px(style.paddingRight), px(style.paddingTop)] as const
-    Object.assign(box.style, {
-      position: 'absolute',
-      boxSizing: 'content-box',
-      left: `${field.clientLeft + padding[0]}px`,
-      top: this.single ? '0' : `${field.clientTop + padding[2]}px`,
-      width: `${Math.max(1, field.clientWidth - padding[0] - padding[1])}px`,
-      whiteSpace: this.single ? 'pre' : 'pre-wrap',
-      overflowWrap: 'break-word',
-    })
-    box.style.setProperty(
-      '-webkit-text-security', (field as HTMLInputElement).type === 'password' ? 'disc' : 'none',
-    )
-    ;(box.firstChild as Text).data = text
-  }
-
-  private rectAt(offset: number): DOMRect | null {
-    const doc = this.field.ownerDocument
-    const range = doc.createRange()
-    const measure = (node: Text, from: number, to: number) => {
-      range.setStart(node, from)
-      range.setEnd(node, to)
-      return range.getClientRects()[0] ?? null
-    }
-    if (this.host) {
-      const text = this.box.firstChild as Text
-      return offset < text.length ? measure(text, offset, offset + 1) : measure(this.tail!, 0, 1)
-    }
-    const walker = doc.createTreeWalker(this.box, 4 /* text */)
-    let left = offset
-    let last: Text | null = null
-    for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
-      if (left < node.length) return measure(node, left, left + 1)
-      left -= node.length
-      if (node.length) last = node
-    }
-    if (!last) return null
-    const { right, top, height } = measure(last, last.length - 1, last.length) ?? {}
-    return right === undefined ? null : new DOMRect(right, top, 0, height)
-  }
-
-  /** Before scrolling; null where the browser gives no position. */
-  placeOf(offset: number): Place | null {
-    const { field } = this
-    const rect = this.rectAt(offset)
-    if (!this.host) {
-      const box = field.getBoundingClientRect()
-      const ratio = box.width ? field.offsetWidth / box.width : 1
-      if (rect) return { x: (rect.left - box.left) * ratio, y: (rect.top - box.top) * ratio, height: rect.height * ratio }
-      const style = field.ownerDocument.defaultView!.getComputedStyle(field)
-      return {
-        x: field.clientLeft + (Number.parseFloat(style.paddingLeft) || 0),
-        y: field.clientTop + (Number.parseFloat(style.paddingTop) || 0),
-        height: (Number.parseFloat(style.fontSize) || 16) * 1.2,
-      }
-    }
-    if (!rect) return null
-    // The host's corner is the field's.
-    const origin = this.host.getBoundingClientRect()
-    return {
-      x: rect.left - origin.left,
-      y: this.single ? (field.offsetHeight - rect.height) / 2 : rect.top - origin.top,
-      height: rect.height,
-    }
-  }
-
-  /** The inner edges between which a one-line text is visible. */
-  get edges(): [number, number] | null {
-    if (!this.single) return null
-    const left = Number.parseFloat(this.box.style.left)
-    return [left, left + Number.parseFloat(this.box.style.width)]
-  }
-
-  offsetAt(text: string, x: number, y: number): number {
-    let best = text.length
-    let least = Infinity
-    let offset = 0
-    for (const character of [...text, '']) {
-      const place = this.placeOf(offset)
-      if (place) {
-        const above = place.y - y
-        const below = y - place.y - place.height
-        const apart = (this.single ? 0 : Math.max(0, above, below) * 1000) + Math.abs(place.x - x)
-        if (apart < least) {
-          least = apart
-          best = offset
-        }
-      }
-      offset += character.length
-    }
-    return best
-  }
-
-  dispose() {
-    this.host?.remove()
-  }
-}
+const px = (value: string) => Number.parseFloat(value) || 0
 
 /**
- * The text cursor of the field edited with the keyboard in the scene. Where it
- * can, the page's image shows it as part of the text; it blinks as a mesh of its
- * own in empty fields and those that cannot hold it.
+ * The text cursor of the field edited with the keyboard in the scene. The image of
+ * the page shows it as a letter of the text. Places in the text are read from such
+ * an image as well: nothing here relies on the browser setting text in an image
+ * just like in the page.
  */
 export class FieldCaret {
-  readonly mesh = new Mesh(
-    new PlaneGeometry(1, 1),
-    new MeshBasicMaterial({ side: DoubleSide, transparent: true, depthWrite: false }),
-  )
-  private text: FieldText | null = null
+  private field: HTMLElement | null = null
   private dom: DomScene | null = null
-  private shown = { value: '', offset: -1, captures: -1 }
-  private since = 0
-  private found = false
-  /** From measured to painted positions: `x * scale + shift`. */
-  private fit = { scale: 1, shift: 0 }
+  private known: { field: HTMLElement; key: string; places: Promise<TextPlace[] | null> } | null = null
+  private followed = ''
+  /** Presses whose place in the text is being looked up. */
+  private looking = 0
+  private context: CanvasRenderingContext2D | null = null
 
-  constructor(private readonly log: (text: string) => void = () => {}) {
-    this.mesh.visible = false
-    this.mesh.raycast = () => {}
+  constructor(private readonly log: (text: string) => void = () => {}) {}
+
+  private keyOf({ field, value }: TextEditor) {
+    return `${field.offsetWidth},${field.offsetHeight},${value}`
   }
 
-  private follow(editor: TextEditor, value = editor.value): FieldText {
-    if (this.text?.field !== editor.field) {
-      this.clear()
-      this.text = new FieldText(editor.field)
+  private placesOf(dom: DomScene, editor: TextEditor) {
+    const key = this.keyOf(editor)
+    const { field, value } = editor
+    if (this.known?.key !== key || this.known.field !== field) {
+      const places = dom.textPlaces(field, value).catch(() => null)
+        .then(found => {
+          if (!found) {
+            this.log('places in the text could not be read; measured instead')
+            if (this.known?.key === key) this.known = null
+          }
+          return found ? this.kerned(field, shownText(field, value), found) : this.measured(editor)
+        })
+      this.known = { field, key, places }
     }
-    this.text!.layout(value)
-    return this.text!
+    return this.known.places
   }
 
-  /** The field's border box on its plane. Its own transforms are not considered. */
-  private boxOn(dom: DomScene, field: HTMLElement) {
-    const view = dom.ownerOf(field)
-    if (!view) return null
-    const { left, top, width, height } = field.getBoundingClientRect()
-    const middle = view.layer.live.inverse()
-      .transformPoint({ x: left + width / 2, y: top + height / 2 })
-    return { view, x: middle.x - field.offsetWidth / 2, y: middle.y - field.offsetHeight / 2 }
+  private inner(field: HTMLElement) {
+    const style = field.ownerDocument.defaultView!.getComputedStyle(field)
+    const left = field.clientLeft + px(style.paddingLeft)
+    return { style, left, width: field.clientWidth - px(style.paddingLeft) - px(style.paddingRight) }
   }
 
-  /** The position in the text closest to a point of the page's viewport. */
-  offsetAt(dom: DomScene, editor: TextEditor, at: { x: number; y: number }): number | null {
-    const box = this.boxOn(dom, editor.field)
+  private widthOf(field: HTMLElement, text: string) {
+    const { style } = this.inner(field)
+    const context = this.context ??= field.ownerDocument.createElement('canvas').getContext('2d')!
+    context.font = style.font
+    return context.measureText(text).width + text.length * px(style.letterSpacing)
+  }
+
+  /** The marks keep pairs such as "Av" from moving together, and are letters for `letter-spacing`. */
+  private kerned(field: HTMLElement, text: string, places: TextPlace[]): TextPlace[] {
+    const { textAlign, letterSpacing } = this.inner(field).style
+    const shift = textAlign === 'center' ? 0.5 : /right|end/.test(textAlign) ? 1 : 0
+    const alone = new Map<string, number>()
+    const lines: TextPlace[][] = []
+    for (const place of places) {
+      const line = lines.at(-1)
+      if (line && Math.abs(line[0]!.y - place.y) < 3) line.push(place)
+      else lines.push([place])
+    }
+    return lines.flatMap(line => {
+      const start = line[0]!.offset
+      let sum = 0
+      const closer = line.map(({ offset }, i) => {
+        if (i > 0) {
+          const letter = text.slice(line[i - 1]!.offset, offset)
+          if (!alone.has(letter)) alone.set(letter, this.widthOf(field, letter))
+          sum += alone.get(letter)!
+        }
+        return this.widthOf(field, text.slice(start, offset)) - sum - i * px(letterSpacing)
+      })
+      const aside = closer.at(-1)! * shift
+      return line.map((place, i) => ({ ...place, x: place.x + closer[i]! - aside }))
+    })
+  }
+
+  /** As the page itself would set one line. */
+  private measured({ field, value }: TextEditor): TextPlace[] | null {
+    if (field.localName !== 'input') return null
+    const { left: edge, width, style } = this.inner(field)
+    const shown = shownText(field, value)
+    const spare = Math.max(0, width - this.widthOf(field, shown))
+    const left = edge + (style.textAlign === 'center' ? spare / 2 : /right|end/.test(style.textAlign) ? spare : 0)
+    let offset = 0
+    return [...value, ''].map(character => {
+      const place = { offset, x: left + this.widthOf(field, shown.slice(0, offset)), y: field.offsetHeight / 2 }
+      offset += character.length
+      return place
+    })
+  }
+
+  /** The place in the text closest to a point of the page's viewport. */
+  async offsetAt(dom: DomScene, editor: TextEditor, at: { x: number; y: number }): Promise<number | null> {
+    const { field } = editor
+    const box = dom.boxOn(field)
     if (!box) return null
     const point = box.view.layer.live.inverse().transformPoint(at)
-    const x = point.x - box.x + (fieldScroll.get(editor.field) ?? 0)
-    return this.follow(editor).offsetAt(
-      editor.value, (x - this.fit.shift) / this.fit.scale, point.y - box.y,
-    )
+    const x = point.x - box.x + (fieldScroll.get(field) ?? 0)
+    const y = point.y - box.y
+    this.looking += 1
+    const places = await this.placesOf(dom, editor).finally(() => { this.looking -= 1 })
+    if (!places?.length) return null
+    const line = places.reduce((a, b) => (Math.abs(b.y - y) < Math.abs(a.y - y) ? b : a)).y
+    const { offset } = places.filter(place => Math.abs(place.y - line) < 3)
+      .reduce((a, b) => (Math.abs(b.x - x) < Math.abs(a.x - x) ? b : a))
+    const ends = (list: TextPlace[] | null) => list && [list[0]!, list.at(-1)!].map(place => place.x.toFixed()).join(' to ')
+    this.log(`field pressed at ${x.toFixed()}: place ${offset} of ${editor.value.length}, ` +
+      `painted ${ends(places)}, measured ${ends(this.measured(editor))}`)
+    return offset
   }
 
-  /**
-   * The page's image can set text wider or narrower than the page itself, so the
-   * measured positions are fitted to the letters that are really there.
-   */
-  private fitTo(dom: DomScene, view: LayerView, text: FieldText, value: string, x: number, y: number) {
-    const { edges, field } = text
-    const shown = value.trim()
-    // Text that was scrolled is cut off; the last fit is the best there is.
-    // A cursor beyond spaces would count as the end of the letters.
-    if (!edges || !shown || shown !== value || fieldScroll.get(field)) return
-    const start = text.placeOf(0)
-    const end = text.placeOf(shown.length)
-    if (!start || !end || end.x > edges[1]) return
-    const margin = Math.min(2, edges[0] - field.clientLeft)
-    const ink = dom.inkWithin(view, {
-      x: x + edges[0] - margin, y: y + start.y, w: edges[1] - edges[0] + margin, h: start.height,
-    })
-    if (!ink) return
-    const [from, to] = [ink[0] - x, ink[1] - x]
-    let fit = { scale: 1, shift: 0 }
-    if (Math.abs(from - start.x) > BEARING || Math.abs(to - end.x) > BEARING) {
-      const scale = (to - from + 2) / (end.x - start.x)
-      // Anything else is not the text, but e.g. a picture in the field.
-      if (!(scale > 0.4 && scale < 2.5)) return
-      fit = { scale, shift: from - 1 - start.x * scale }
-    }
-    if (Math.abs(fit.scale - this.fit.scale) > 0.02) {
-      this.log(`text cursor fitted: measured ${start.x.toFixed()} to ${end.x.toFixed()}, painted ${from.toFixed()} to ${to.toFixed()}`)
-    }
-    this.fit = fit
-  }
-
-  /** Every frame; measures only after a change. */
-  update(dom: DomScene | null | undefined, editor: TextEditor | null, now: number) {
-    const { mesh, shown } = this
+  /** Every frame; does something only after a change. */
+  update(dom: DomScene | null | undefined, editor: TextEditor | null) {
     if (!dom || !editor || !editor.field.isConnected) {
-      if (this.text) this.clear()
+      this.clear()
       return
     }
-    let { value, offset } = editor
-    this.dom = dom
-    if (paintsCaret(editor.field) && fieldCaret.get(editor.field) !== offset) {
-      fieldCaret.set(editor.field, offset)
+    const { field, offset } = editor
+    if (this.field !== field) {
+      this.clear()
+      this.field = field
+      this.dom = dom
+    }
+    // The cursor is about to go where the field was pressed; not to the end before.
+    if (this.looking) return
+    if (fieldCaret.get(field) !== offset) {
+      fieldCaret.set(field, offset)
       dom.invalidate()
     }
-    // New letters appear with the next image of the page. Until then the cursor
-    // belongs to the older ones, or it would run ahead where painting takes long.
-    const painted = dom.paintedField
-    if (painted?.field === editor.field && painted.text !== (editor.field as HTMLInputElement).value) {
-      value = painted.text
-      offset = Math.min(offset, value.length)
-    }
-    const changed = value !== shown.value || offset !== shown.offset || this.text?.field !== editor.field
-    if (changed || dom.captures !== shown.captures) {
-      this.shown = { value, offset, captures: dom.captures }
-      if (changed) this.since = now
-      this.found = this.place(dom, editor, value, offset)
-    }
-    mesh.visible = this.found && !(value && paintsCaret(editor.field)) && Math.floor((now - this.since) / BLINK) % 2 === 0
+    if (field.localName !== 'input') return
+    const key = `${offset},${this.keyOf(editor)}`
+    if (key === this.followed) return
+    this.followed = key
+    void this.follow(dom, editor, key)
   }
 
-  private place(dom: DomScene, editor: TextEditor, value: string, offset: number): boolean {
-    const { mesh } = this
-    const { field } = editor
-    const text = this.follow(editor, value)
-    const box = this.boxOn(dom, field)
-    if (!box) return false
-    const { view } = box
-    if (dom.paintedField?.field === field && dom.paintedField.text === value) {
-      this.fitTo(dom, view, text, value, box.x, box.y)
-    }
-    const fitted = (at: number) => {
-      const found = text.placeOf(at)
-      return found && { ...found, x: found.x * this.fit.scale + this.fit.shift }
-    }
-    const place = fitted(offset)
-    if (!place) return false
+  /** Moves a text longer than its field so that the cursor is in view. */
+  private async follow(dom: DomScene, editor: TextEditor, key: string) {
+    const { field, value, offset } = editor
+    const { left, width } = this.inner(field)
+    const before = fieldScroll.get(field) ?? 0
     let scroll = 0
-    if (text.edges) {
-      const [left, right] = text.edges
-      const before = fieldScroll.get(field) ?? 0
-      const end = fitted(value.length)?.x ?? place.x
-      scroll = Math.min(before, Math.max(0, end + 2 - right))
-      scroll = Math.max(0, Math.min(Math.max(scroll, place.x + 2 - right), place.x - left))
-      if (Math.abs(scroll - before) > 0.5) {
-        fieldScroll.set(field, scroll)
-        dom.invalidate()
-      } else scroll = before
+    // Reading places takes a moment, and most texts are far from filling a field.
+    if (this.widthOf(field, value) * 1.3 > width) {
+      const places = await this.placesOf(dom, editor)
+      if (this.followed !== key || !places?.length) return
+      const right = left + width
+      const x = (places.find(place => place.offset >= offset) ?? places.at(-1)!).x
+      scroll = Math.min(before, Math.max(0, places.at(-1)!.x + 2 - right))
+      scroll = Math.max(0, Math.min(Math.max(scroll, x + 2 - right), x - left))
     }
-    const x = box.x + place.x - scroll
-    const y = box.y + place.y
-    if (mesh.parent !== view.group) view.group.add(mesh)
-    // Between the pixels of its own plane and those of planes in front.
-    mesh.renderOrder = view.mesh.renderOrder + 0.5
-    // Centred between the characters: letters often start right at their edge.
-    mesh.position.set(x, y + place.height / 2, view.mesh.position.z + 0.4)
-    mesh.scale.set(1.5, place.height, 1)
-    const style = field.ownerDocument.defaultView!.getComputedStyle(field)
-    const color = [style.caretColor, style.color]
-      .map(value => /^rgba?\(([\d.]+), ([\d.]+), ([\d.]+)/.exec(value)).find(Boolean)
-    if (color) mesh.material.color.setStyle(`rgb(${color[1]},${color[2]},${color[3]})`)
-    else mesh.material.color.set(dom.darkText ? 0x111111 : 0xffffff)
-    const { clip, rect } = view.layer
-    return x >= clip.x - rect.x && x <= clip.x - rect.x + clip.w &&
-      y + place.height / 2 >= Math.max(box.y, clip.y - rect.y) &&
-      y + place.height / 2 <= Math.min(box.y + field.offsetHeight, clip.y - rect.y + clip.h)
+    if (Math.abs(scroll - before) <= 0.5) return
+    fieldScroll.set(field, scroll)
+    dom.invalidate()
   }
 
   clear() {
-    if (this.text) {
-      fieldScroll.delete(this.text.field)
-      if (fieldCaret.delete(this.text.field)) this.dom?.invalidate()
-    }
-    this.dom = null
-    this.text?.dispose()
-    this.text = null
-    this.shown = { value: '', offset: -1, captures: -1 }
-    this.fit = { scale: 1, shift: 0 }
-    this.found = this.mesh.visible = false
-    this.mesh.removeFromParent()
-  }
-
-  dispose() {
-    this.clear()
-    this.mesh.geometry.dispose()
-    this.mesh.material.dispose()
+    if (!this.field) return
+    fieldScroll.delete(this.field)
+    fieldCaret.delete(this.field)
+    this.dom?.invalidate()
+    this.field = this.dom = this.known = null
+    this.followed = ''
   }
 }

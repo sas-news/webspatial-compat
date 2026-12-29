@@ -6,12 +6,10 @@ export const fieldScroll = new WeakMap<Element, number>()
 /** Where the text cursor is in the field being edited; painted together with the text. */
 export const fieldCaret = new WeakMap<Element, number>()
 
-/** Whether the cursor can be a letter of the field's text. Other types check or hide their text. */
-export const paintsCaret = (field: Element) =>
-  field.localName === 'textarea' || (
-    field.localName === 'input' && /^(text|search|tel)$/.test((field as HTMLInputElement).type) &&
-    !field.hasAttribute('pattern')
-  )
+/** Whether it is a field of the browser's own with a line of ordinary letters. */
+export const isTextInput = (field: Element): field is HTMLInputElement =>
+  field.localName === 'input' &&
+  /^(text|search|tel|email|url|number|password)$/.test((field as HTMLInputElement).type)
 
 /** The focus of the browser itself, also while a page is told something else. */
 export const nativeActive = (document: Document) =>

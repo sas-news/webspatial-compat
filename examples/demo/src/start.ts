@@ -18,7 +18,15 @@ export async function start(root?: HTMLElement) {
   if (embedded) dataset.spatial = ''
   if (embedded || controller.capability?.eligible) dataset.xr = 'ready'
   if (embedded) return
+  let entered = false
   controller.subscribe(({ status }) => {
+    // For reports from a headset: `?debug` shows what happened in the last session.
+    if (status === 'active') entered = true
+    else if (entered && new URLSearchParams(location.search).has('debug')) {
+      const report = document.querySelector('#debug') ?? document.body.appendChild(document.createElement('pre'))
+      report.id = 'debug'
+      report.textContent = `${navigator.userAgent}\n${JSON.stringify(controller.getDiagnostics(), null, 1)}`
+    }
     // Pictures stand in for the 3D models on a flat screen only.
     const spatial = status === 'active' || controller.detection.decision === 'official-runtime'
     if (spatial) dataset.spatial = ''

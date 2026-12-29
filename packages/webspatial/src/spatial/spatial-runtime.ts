@@ -51,7 +51,7 @@ import { FieldCaret } from './field-caret'
 import { LeaveNotice } from './leave-notice'
 import type { NoticeAction } from './leave-notice'
 import { SceneKeyboard } from './scene-keyboard'
-import { OWN_UI } from './snapshot'
+import { OWN_UI, imageFonts } from './snapshot'
 import { TextEditor } from './text-editor'
 import { TextInput } from './text-input'
 
@@ -386,6 +386,7 @@ export function createWebXrRuntime(
   const keyboard = new SceneKeyboard(mainWindow.document, () => closeKeyboard(),
     options.rememberPlacement === false ? null : recall(mainWindow, 'keyboard'))
   const caret = new FieldCaret(log)
+  imageFonts.log = log
   const notice = new LeaveNotice(mainWindow.document)
   world.add(notice.mesh)
   /** The other site the visitor chose to leave for. */
@@ -436,8 +437,12 @@ export function createWebXrRuntime(
         keyboard.open(new TextEditor(field), head, holder.position)
         log(`built-in keyboard for <${field.localName}>, page ${mainWindow.document.hasFocus() ? 'focused' : 'not focused'}`)
       }
-      const offset = at && dom && keyboard.editor ? caret.offsetAt(dom, keyboard.editor, at) : null
-      if (offset !== null) keyboard.moveCaret(offset)
+      const { editor } = keyboard
+      if (!at || !dom || !editor) return
+      const { value } = editor
+      void caret.offsetAt(dom, editor, at).then(offset => {
+        if (offset !== null && keyboard.editor === editor && editor.value === value) keyboard.moveCaret(offset)
+      })
       return
     }
     if (textInput?.field !== field) {
@@ -1443,7 +1448,8 @@ export function createWebXrRuntime(
     input.line.scale.z = along ?? 3
     input.cursor.visible = along !== null
     if (along !== null) {
-      input.cursor.position.copy(pointAt(input, along - 0.004))
+      // Exactly there: in front of it, eyes beside the ray would see it elsewhere.
+      input.cursor.position.copy(pointAt(input, along))
       input.cursor.quaternion.copy(headRotation)
       input.cursor.scale.setScalar(Math.max(0.5, along / 1.4))
     }
@@ -1707,7 +1713,7 @@ export function createWebXrRuntime(
     keyboard.update()
     keyboard.bar.material.opacity = inputs.some(i => i.carry || i.onKeyboardBar) ? 1 : 0.7
     const edited = keyboard.editor?.field.ownerDocument
-    caret.update(edited && windows.find(w => w.win.document === edited)?.dom, keyboard.editor, performance.now())
+    caret.update(edited && windows.find(w => w.win.document === edited)?.dom, keyboard.editor)
     // Uploading between two draw calls, as three does by itself, splits the render
     // pass of tiled GPUs: the eye drawn first then flickers.
     for (const { dom, holder } of windows) {
@@ -1768,7 +1774,7 @@ export function createWebXrRuntime(
     if (frames.count > 300) attempt(saveQuality)
     attempt(closeKeyboard)
     attempt(() => keyboard.dispose())
-    attempt(() => caret.dispose())
+    attempt(() => caret.clear())
     attempt(() => notice.dispose())
     for (const undo of unlisten) attempt(undo)
     const destination = outside ?? (primary === mainScene ? null : primary.win.location.href)

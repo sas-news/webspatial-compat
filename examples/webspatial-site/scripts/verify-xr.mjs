@@ -58,6 +58,97 @@ const inXr = (body, query = '') => async () => {
   }
 }
 
+const words = 'Avatar will find 12 mild jackets'
+const FIELDS = {
+  plain: `<input value="${words}">`,
+  serif: `<input value="${words}" style="font:italic 700 24px serif;letter-spacing:1px">`,
+  centred: `<input value="${words}" style="text-align:center;padding:4px 30px">`,
+  long: `<input value="${words} ${words} ${words}" style="width:260px">`,
+  password: '<input type="password" value="abcdefghijkl">',
+  email: '<input type="email" value="someone@example.com">',
+  lines: `<textarea rows="4" style="width:240px;font:20px sans-serif">${words}\n${words}</textarea>`,
+  rich: `<div contenteditable="true" style="background:#fff">Avatar <b>will find</b> 12 mild jackets</div>`,
+}
+
+/** Changes the page and waits until the change is painted in space. */
+async function repainted(page, change) {
+  const count = () => page.evaluate(() => window.compat.getDiagnostics().captures)
+  // One that is under way may not have the change yet.
+  const before = await count()
+  await change()
+  await page.waitForFunction(n => window.compat.getDiagnostics().captures >= n, before + 1, { timeout: 15000 })
+  await settle(page, 6)
+}
+
+/** From a hand at the side, as a visitor does it, not straight in front of the field. */
+async function pressInField(page, id) {
+  await ignoreHolding(page)
+  await repainted(page, () => page.evaluate(([id, markup]) => {
+    const box = document.createElement('div')
+    box.style.cssText = 'position:absolute;left:340px;top:200px;background:#eee;color:#111;padding:20px'
+    box.innerHTML = markup
+    const field = box.firstElementChild
+    field.id = `kind-${id}`
+    field.style.cssText = `font:20px sans-serif;width:400px;box-sizing:border-box;margin:0;${field.style.cssText}`
+    document.querySelector('#root').style.display = 'none'
+    document.body.append(box)
+  }, [id, FIELDS[id]]))
+  const wrong = []
+  for (const wanted of [9, 0]) {
+    // Where the page itself sets this place, from a copy of ordinary text.
+    const at = await page.evaluate(([id, wanted]) => {
+      const field = document.querySelector(`#kind-${id}`)
+      const box = field.getBoundingClientRect()
+      const style = getComputedStyle(field)
+      const own = field.isContentEditable
+      const copy = own ? field : document.createElement('div')
+      if (!own) {
+        for (const name of ['font', 'letterSpacing', 'textAlign', 'padding', 'boxSizing', 'border']) copy.style[name] = style[name]
+        Object.assign(copy.style, { position: 'fixed', left: `${box.x}px`, top: `${box.y}px`, width: `${box.width}px`, whiteSpace: field.localName === 'input' ? 'pre' : 'pre-wrap' })
+        copy.textContent = field.type === 'password' ? '\u2022'.repeat(field.value.length) : field.value
+        document.body.append(copy)
+      }
+      const range = document.createRange()
+      let left = wanted
+      const walker = document.createTreeWalker(copy, 4)
+      let node = walker.nextNode()
+      while (left >= node.length) { left -= node.length; node = walker.nextNode() }
+      range.setStart(node, left)
+      range.setEnd(node, left + 1)
+      const { x, y, height } = range.getClientRects()[0]
+      if (!own) copy.remove()
+      return [(x + 1 - box.x) / box.width, field.localName === 'input' ? 0.5 : (y + height / 2 - box.y) / box.height]
+    }, [id, wanted])
+    const selector = `#kind-${id}`
+    await aim(page, selector, { at, lift: 0, beside: [0.35, -0.3] })
+    await settle(page, 3)
+    await trigger(page, 1)
+    await settle(page, 2)
+    // Pulling the trigger moves the hand.
+    await page.evaluate(() => { window.xrDevice.controllers.right.position.x -= 0.009 })
+    await settle(page, 1)
+    await trigger(page, 0)
+    await settle(page, 14)
+    const placed = () => page.evaluate(selector => {
+      const field = document.querySelector(selector)
+      return [field.value ?? field.textContent, field.selectionStart]
+    }, selector)
+    const [before] = await placed()
+    await type(page, ['q'])
+    await settle(page, 2)
+    const [after] = await placed()
+    if (after.length !== before.length + 1 || after.slice(0, wanted) + after.slice(wanted + 1) !== before || after[wanted] !== 'q') {
+      wrong.push(`${id} at ${wanted}: ${after}`)
+    }
+    if (wanted === 9) await shot(page, `field-${id}`)
+    await type(page, ['bksp'])
+    await settle(page, 2)
+  }
+  const events = await page.evaluate(() => JSON.stringify(window.compat.getDiagnostics().events))
+  assert.deepEqual(wrong, [])
+  assert.ok(!events.includes('could not be read'), 'places in the text were read')
+}
+
 const checks = {
   'plain browser: no UI, no XR code': async () => {
     const { browser, page, problems } = await launch({ xr: false })
@@ -459,6 +550,8 @@ const checks = {
     await click(page, '#count')
     assert.equal(await text(page, '#count'), '押した回数 1')
   }),
+
+  ...Object.fromEntries(Object.keys(FIELDS).map(kind => [`the text cursor goes where it is pressed: ${kind}`, inXr(page => pressInField(page, kind))])),
 
   'short flicks, the text cursor and carrying the keyboard': inXr(async page => {
     const value = () => page.inputValue('#name')
@@ -984,15 +1077,14 @@ const checks = {
   }),
 
   'a centred panel is whole although it starts below the window': inXr(async page => {
-    await page.evaluate(() => {
+    await repainted(page, () => page.evaluate(() => {
       document.body.style.overflow = 'hidden'
       document.body.innerHTML = `<div style="position:relative;height:100vh;overflow:hidden">
         <div id="centred" style="--xr-back:30;position:absolute;top:50%;left:50%;width:300px;height:500px;
           transform:translate(-50%,-50%);background:#00f">
           <button id="low" style="position:absolute;bottom:0;left:0;width:300px;height:80px;background:#f00;border:0"
             onclick="this.dataset.pressed=1"></button></div></div>`
-    })
-    await settle(page, 12)
+    }))
     await click(page, '#low', { lift: 30 })
     assert.equal(await page.evaluate(() => document.querySelector('#low').dataset.pressed), '1')
     await shot(page, 'centred')

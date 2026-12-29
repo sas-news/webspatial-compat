@@ -23,9 +23,10 @@ import type { Layer, Rect } from './layers'
 import { POINTS_PER_METER, getRegistry } from './registry'
 import { ResourceCache } from './resources'
 import {
-  DocumentSnapshotter, OWN_UI, bandLasts, loadImage, paint, paintedInlineStyle, pixelBounds,
+  DocumentSnapshotter, OWN_UI, bandLasts, loadImage, paint, paintedInlineStyle, pixelBounds, shownText,
 } from './snapshot'
 import type { PointerStates, Snapshot } from './snapshot'
+import { findMarks, markText } from './text-marks'
 
 const LAYER_VERTEX = /* glsl */ `
 #include <clipping_planes_pars_vertex>
@@ -136,6 +137,18 @@ const LIGHT_GLASS = [0.93, 0.95, 0.98] as const
 
 const scratch = new Matrix4()
 
+/** Between two characters: relative to the field's border box, in CSS px. */
+export interface TextPlace {
+  offset: number
+  x: number
+  y: number
+}
+
+const isRich = ({ localName }: Element) => localName !== 'input' && localName !== 'textarea'
+
+/** Pixels per CSS px when looking for them. */
+const MARK_SCALE = 2
+
 /** 3D contents scrolled far away that stay loaded. */
 const MAX_PARKED = 8
 
@@ -180,12 +193,9 @@ export class DomScene {
   /** Scrolled without a `scroll` event so far. */
   private readonly untold = new Set<Element>()
   private scrollOffset = ''
-  private strip: HTMLCanvasElement | null = null
   /** Top and bottom edge of the window, for 3D content that scrolls with the page. */
   readonly edges = [new Plane(), new Plane()]
   private fieldText: string | null = null
-  /** The focused text field as the image that is shown has it. */
-  paintedField: { field: Element; text: string } | null = null
   private states: PointerStates = { hover: new Set(), active: new Set() }
 
   constructor(
@@ -340,7 +350,8 @@ export class DomScene {
     if (this.disposed) return
     this.followEntities()
     // Scripts may set a value without any event.
-    const text = this.readField()?.text ?? null
+    const { value } = (this.win.document.activeElement ?? {}) as Partial<HTMLInputElement>
+    const text = typeof value === 'string' ? value : null
     if (text !== this.fieldText) {
       this.fieldText = text
       this.dirty = true
@@ -373,20 +384,13 @@ export class DomScene {
     }, 0)
   }
 
-  private readField() {
-    const field = this.win.document.activeElement as HTMLInputElement | null
-    return typeof field?.value === 'string' ? { field, text: field.value } : null
-  }
-
   async capture(): Promise<void> {
     if (this.disposed) return
     const started = performance.now()
     const { win } = this
     let { snapshot } = this
-    let field = this.paintedField
     if (this.dirty || this.live || !snapshot) {
       this.dirty = false
-      field = this.readField()
       snapshot = this.snapshotter.capture(this.states, this.headVersion)
       this.snapshot = snapshot
       this.live = snapshot.live
@@ -428,7 +432,6 @@ export class DomScene {
       this.surfaces.delete(element)
     }
     this.apply(snapshot)
-    this.paintedField = field
     this.lastCost = performance.now() - started
     this.captures += 1
   }
@@ -456,40 +459,77 @@ export class DomScene {
     this.surfaces.set(element, { canvas, texture, key, bounds: local })
   }
 
+  /** A field's border box on its plane. Its own transforms are not considered. */
+  boxOn(field: HTMLElement) {
+    const view = this.ownerOf(field)
+    if (!view) return null
+    const { left, top, width, height } = field.getBoundingClientRect()
+    const middle = view.layer.live.inverse()
+      .transformPoint({ x: left + width / 2, y: top + height / 2 })
+    return { view, x: middle.x - field.offsetWidth / 2, y: middle.y - field.offsetHeight / 2 }
+  }
+
   /**
-   * Where the text of a one-line field begins and ends on its plane, read from
-   * its pixels. `area` lies on the plane and starts beside the text.
+   * Where the characters of a field are, read from an image made like the one that
+   * is shown. Browsers do not tell for their own fields, and an image may set text
+   * unlike the page. Null when it cannot be read.
    */
-  inkWithin({ layer }: LayerView, area: Rect): [number, number] | null {
-    const surface = this.surfaces.get(layer.element)
-    if (!surface) return null
-    const { canvas, bounds } = surface
-    const scale = canvas.width / bounds.w
-    const left = area.x + (layer.element ? 0 : this.win.scrollX) - bounds.x
-    const top = area.y + (layer.element ? 0 : this.win.scrollY) - bounds.y
-    const width = Math.round(area.w * scale)
-    const height = Math.round(area.h * scale)
-    if (width < 2 || height < 1) return null
-    const strip = this.strip ??= this.win.document.createElement('canvas')
-    strip.width = width
-    strip.height = height
-    const context = strip.getContext('2d', { willReadFrequently: true })!
-    context.drawImage(canvas, left * scale, top * scale, width, height, 0, 0, width, height)
-    const { data } = context.getImageData(0, 0, width, height)
-    let from = width
-    let to = -1
-    for (let y = 0; y < height; y += 1) {
-      const start = y * width * 4
-      for (let x = 1; x < width; x += 1) {
-        const at = start + x * 4
-        let apart = 0
-        for (let i = 0; i < 4; i += 1) apart += Math.abs(data[at + i]! - data[start + i]!)
-        if (apart < 120) continue
-        from = Math.min(from, x)
-        to = Math.max(to, x)
-      }
+  async textPlaces(field: HTMLElement, text: string): Promise<TextPlace[] | null> {
+    const { snapshot, win } = this
+    const box = this.boxOn(field)
+    const layer = snapshot?.layers.find(({ element }) => element === box?.view.layer.element)
+    if (!snapshot || !box || !layer) return null
+    const shown = shownText(field, text)
+    const { offsets, marked } = markText(shown)
+    /** The snapshot may be older than the text. */
+    const written = (piece: string, start: number) => (isRich(field) ? piece : shown.slice(start))
+    const region = {
+      x: Math.floor(layer.origin.x + box.x + (layer.element ? 0 : win.scrollX)),
+      y: Math.floor(layer.origin.y + box.y + (layer.element ? 0 : win.scrollY)),
+      w: Math.ceil(field.offsetWidth) + 1,
+      h: Math.ceil(field.offsetHeight) + 1,
     }
-    return to < 0 ? null : [area.x + from / scale, area.x + (to + 1) / scale]
+    const inset = {
+      x: region.x - layer.origin.x - box.x - (layer.element ? 0 : win.scrollX),
+      y: region.y - layer.origin.y - box.y - (layer.element ? 0 : win.scrollY),
+    }
+    const style = win.getComputedStyle(field)
+    const em = Number.parseFloat(style.fontSize) || 16
+    const pixels = async (write: (text: string, start: number) => string, shift: number) => {
+      const markup = snapshot.fieldSource(field, region, write, shift)
+      if (!markup) return null
+      const image = await loadImage(win, markup, region)
+      const canvas = win.document.createElement('canvas')
+      paint(image, region, region, canvas, MARK_SCALE)
+      return canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height)
+    }
+    const marksAt = async (shift: number) => {
+      const [plain, other] = await Promise.all([
+        ...[false, true].map(visible =>
+          pixels((piece, start) => marked(written(piece, start), start, visible), shift)),
+      ])
+      return plain && other && findMarks(plain, other, em * MARK_SCALE).map(({ x, y }) =>
+        ({ x: x / MARK_SCALE + inset.x, y: y / MARK_SCALE + inset.y }))
+    }
+    let marks = await marksAt(0)
+    if (marks && marks.length !== offsets.length && field.localName === 'input') {
+      // Wider than its field, which shows one part after the other.
+      const left = field.clientLeft + (Number.parseFloat(style.paddingLeft) || 0)
+      const inner = field.clientWidth - (Number.parseFloat(style.paddingLeft) || 0) - (Number.parseFloat(style.paddingRight) || 0)
+      const step = inner * 0.8
+      const all: Array<{ x: number; y: number }> = []
+      for (let part = 0; part < 16 && step > em && all.length < offsets.length; part += 1) {
+        const found = await marksAt(part * step + 0.01)
+        for (const { x, y } of found ?? []) {
+          const at = x + part * step
+          const last = all.at(-1)
+          if (x < left + inner * 0.95 && (!last || at > last.x + 1)) all.push({ x: at, y })
+        }
+      }
+      marks = all
+    }
+    if (marks?.length !== offsets.length) return null
+    return marks.map((mark, i) => ({ ...mark, offset: offsets[i]! }))
   }
 
   /** Shows the part of a plane that is within the window. */

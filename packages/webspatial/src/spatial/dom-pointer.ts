@@ -229,7 +229,8 @@ export class DomPointer {
     const { pressed, scene } = this
     if (!pressed || !scene) return
     const at = { x: this.x, y: this.y }
-    const released = this.target
+    // Hands shake: just beside a small control still means the control.
+    const released = this.moved || !this.target ? this.target : pressed
     const receiver = this.captured ?? released ?? pressed
     this.pressed = null
     this.captured = null
@@ -250,7 +251,9 @@ export class DomPointer {
     if (labelled) scene.win.addEventListener('click', keepFocus)
     this.fire(target, 'click', this.init(at, { detail: 1 }))
     if (labelled) scene.win.removeEventListener('click', keepFocus)
-    if (this.opensField && field?.isConnected) this.onTextField(field, field.contains(target) ? at : null)
+    // Pulling a trigger moves the hand. As with a mouse, where the press began counts.
+    const began = { x: this.startX, y: this.startY }
+    if (this.opensField && field?.isConnected) this.onTextField(field, field.contains(target) ? began : null)
     const select = target.closest('select')
     if (select) this.advanceSelect(select)
   }

@@ -115,3 +115,4 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12
   .about { gap: 40px; }
 }
 @media (max-width: 420px) { .picker button { padding-right: 8px; gap: 6px; font-size: 1rem; } .picker span { width: 48px; height: 48px; } }
+#debug { margin: 0; padding: 20px; background: #fff; color: #111; font: 14px/1.4 monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
