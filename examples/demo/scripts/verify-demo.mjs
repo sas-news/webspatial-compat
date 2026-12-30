@@ -187,6 +187,9 @@ const checks = {
     await settle(page, 2)
     await point(corner[0] + 100 * unit, corner[1] - 80 * unit)
     await settle(page, 12)
+    // Only an outline follows the hand; the page is laid out once, when it is let go.
+    assert.deepEqual(await size(), [620, 460])
+    await shot(page, 'resizing')
     await trigger(page, 0)
     await settle(page, 12)
     const [width, height] = await size()
@@ -208,6 +211,15 @@ const checks = {
     await trigger(page, 0)
     await settle(page, 12)
     assert.deepEqual(await size(), [360, 300])
+    if (shots) {
+      // The corner and the scrollbar beside each other, from nearby.
+      await page.evaluate(([x, y, z, yaw]) => {
+        window.xrDevice.position.set(x, y, z)
+        window.xrDevice.quaternion.set(0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2))
+      }, [px * 0.45, py - 0.05, pz * 0.45, yaw])
+      await settle(page, 12)
+      await shot(page, 'corner')
+    }
   },
 
   async 'space: a label written in a second window appears in the first'({ page }) {

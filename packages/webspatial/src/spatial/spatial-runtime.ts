@@ -10,16 +10,14 @@ import {
   MeshBasicMaterial,
   PerspectiveCamera,
   PMREMGenerator,
-  PlaneGeometry,
   Quaternion,
-  RingGeometry,
   Ray,
   Scene,
   SphereGeometry,
   Vector3,
   WebGLRenderer,
 } from 'three'
-import type { Material, Object3D, Texture, WebGLRenderTarget, XRTargetRaySpace } from 'three'
+import type { Material, Object3D, ShaderMaterial, Texture, WebGLRenderTarget, XRTargetRaySpace } from 'three'
 import type { XRSessionLike, WebXrRuntimeHandle } from '../internal'
 import type {
   SpatialCompatCompatibilityIssue,
@@ -57,6 +55,9 @@ import { SceneKeyboard } from './scene-keyboard'
 import { OWN_UI, imageFonts } from './snapshot'
 import { TextEditor } from './text-editor'
 import { TextInput } from './text-input'
+import {
+  CORNER_GAP, CORNER_INSET, LINE_OFFSET, createBarGeometry, createCornerGeometry, createLineGeometry, createOutline, setLineLength,
+} from './window-frame'
 
 /** WebSpatial's own fallback calibration: 1360 pt equal one metre. */
 const DRAG_THRESHOLD = 0.015
@@ -69,8 +70,8 @@ const MIN_WINDOW_SCALE = 0.4
 const MAX_WINDOW_SCALE = 3
 const MIN_WINDOW_SIZE = [240, 160] as const
 const MAX_WINDOW_SIZE = 2400
-/** Laying out and painting a page anew takes its time. */
-const RESIZE_INTERVAL = 120
+/** How long the outline of a new size waits for the page to have it. */
+const RESIZE_PATIENCE = 4000
 /** Input that closed a system overlay must not reach the page behind it. */
 const RESUME_DELAY = 300
 const DARK_SURROUNDINGS = 0x1c222b
@@ -126,6 +127,12 @@ interface SceneWindow {
   scrollbar: { track: Mesh; thumb: Mesh }
   /** Changes the size of the page; only where that is possible. */
   corner: Mesh
+  outline: Mesh
+  /**
+   * The size it is being given: the page is laid out and painted anew only when the
+   * corner is let go, `until` then tells how long to wait for that.
+   */
+  preview: { width: number; height: number; until: number | null } | null
   /** The size it was asked to stay within, in CSS px. */
   limits: { min: [number, number]; max: [number, number] }
   /** While the visitor changes its size, its top left corner stays where it is. */
@@ -201,7 +208,7 @@ interface Input {
   /** Dragging a scrollbar; `offset` from the point held to the middle of the thumb. */
   slide: { window: SceneWindow; offset: number } | null
   /** Dragging the corner of a window; `x`, `y`: where on its plane that began. */
-  resize: { window: SceneWindow; x: number; y: number; width: number; height: number; at: number } | null
+  resize: { window: SceneWindow; x: number; y: number; width: number; height: number } | null
   /** Between the start of a press and its first end event. */
   pressing: boolean
 }
@@ -364,11 +371,9 @@ export function createWebXrRuntime(
   const chromeOf = ({ bar, button, room, browse, scrollbar, corner }: SceneWindow) =>
     [bar, button, ...(room ? [room] : []), browse.back, browse.forward, browse.reload,
       scrollbar.track, scrollbar.thumb, corner]
-  /** One metre long; scaled to the window. */
-  const scrollbarGeometry = new PlaneGeometry(0.012, 1)
-  const barGeometry = new PlaneGeometry(0.22, 0.018)
+  const barGeometry = createBarGeometry(0.22, 0.018)
   const buttonGeometry = new CircleGeometry(0.024, 32)
-  const cornerGeometry = new RingGeometry(0.02, 0.028, 24, 1, -Math.PI / 2, Math.PI / 2)
+  const cornerGeometry = createCornerGeometry()
   /** A white disc with the glyph cut out; the material tints it. */
   const icon = (glyph: string) => {
     const canvas = mainWindow.document.createElement('canvas')
@@ -619,8 +624,8 @@ export function createWebXrRuntime(
       chrome.add(mesh)
     }
     const scrollbar = {
-      track: new Mesh(scrollbarGeometry, chromeMaterial()),
-      thumb: new Mesh(scrollbarGeometry, chromeMaterial()),
+      track: new Mesh(createLineGeometry(), chromeMaterial()),
+      thumb: new Mesh(createLineGeometry(), chromeMaterial()),
     }
     for (const mesh of Object.values(scrollbar)) {
       mesh.userData.action = 'scroll'
@@ -630,7 +635,8 @@ export function createWebXrRuntime(
     const corner = new Mesh(cornerGeometry, chromeMaterial())
     corner.userData.action = 'resize'
     corner.visible = false
-    chrome.add(corner)
+    const outline = createOutline()
+    chrome.add(corner, outline)
     if (room) {
       room.userData.action = 'surroundings'
       chrome.add(room)
@@ -639,13 +645,19 @@ export function createWebXrRuntime(
     holder.visible = false
     world.add(holder)
     const created: SceneWindow = {
-      holder, chrome, bar, button, room, browse, scrollbar, corner,
+      holder, chrome, bar, button, room, browse, scrollbar, corner, outline, preview: null,
       limits: { min: [...MIN_WINDOW_SIZE], max: [MAX_WINDOW_SIZE, MAX_WINDOW_SIZE] }, anchor: null,
       extent: { max: 0, readAt: -Infinity }, origin: null, ahead: null, dom: null, win, name, frame,
       depth: 0, placed: false, closed: false, scale: 1, unhook: null, pump: null,
     }
     windows.push(created)
     return created
+  }
+
+  function disposeChrome(target: SceneWindow) {
+    const { scrollbar: { track, thumb }, outline } = target
+    for (const mesh of [...chromeOf(target), outline]) (mesh.material as Material).dispose()
+    for (const mesh of [track, thumb, outline]) mesh.geometry.dispose()
   }
 
   function destroyWindow(target: SceneWindow) {
@@ -660,7 +672,7 @@ export function createWebXrRuntime(
     }
     if (pairGrab?.window === target) pairGrab = null
     target.holder.removeFromParent()
-    for (const mesh of chromeOf(target)) (mesh.material as Material).dispose()
+    disposeChrome(target)
     target.frame?.remove()
     if (target === primary && target !== mainScene && !disposed) {
       // A page that replaced the first one is gone: show the first one again.
@@ -984,20 +996,41 @@ export function createWebXrRuntime(
     holder.visible = !target.closed &&
       (target !== mainScene || primary === mainScene || !primary.dom?.captures)
     const size = unit * target.scale
-    const { anchor, corner } = target
+    const { anchor, corner, outline } = target
     if (anchor) {
       holder.position.set((dom.width - anchor.width) / 2, (anchor.height - dom.height) / 2, 0)
         .multiplyScalar(size).applyQuaternion(holder.quaternion).add(anchor.position)
     }
+    const { innerWidth, innerHeight } = target.win
+    if (target.preview?.until) {
+      const { width, height, until } = target.preview
+      const page = viewportSize(target.win)
+      const done = innerWidth === width && innerHeight === height &&
+        dom.width === page.width && dom.height === page.height
+      if (done || performance.now() > until) {
+        target.preview = null
+        savePlacement(target)
+      }
+    }
+    // The frame follows the hand; the page follows when it is let go.
+    const { width, height } = target.preview ?? dom
     corner.visible = canResize(target)
-    corner.position.set((dom.width / 2) * size - 0.01, 0.055, 0)
+    corner.position.set((width / 2) * size - CORNER_INSET, 0.045 + CORNER_INSET, 0)
+    outline.visible = target.preview !== null
+    if (outline.visible) {
+      const { uniforms } = outline.material as ShaderMaterial
+      uniforms.size!.value.set(width * size, height * size)
+      uniforms.color!.value.copy((corner.material as MeshBasicMaterial).color)
+      outline.position.set(0, 0.045 + (height / 2) * size, 0)
+    }
     dom.root.scale.set(size, -size, size)
     dom.root.position.set((-dom.width / 2) * size, (dom.height / 2) * size, 0)
-    chrome.position.set(0, (-dom.height / 2) * size - 0.045, 0.01)
+    // Its upper left corner stays that of the page.
+    chrome.position.set(((width - dom.width) / 2) * size, (dom.height / 2 - height) * size - 0.045, 0.01)
     bar.position.x = -0.015
     button.position.x = 0.13
-    const top = dom.height * size + 0.09
-    const left = (-dom.width / 2) * size + 0.03
+    const top = height * size + 0.09
+    const left = (-width / 2) * size + 0.03
     browse.back.position.set(left, top, 0)
     browse.forward.position.set(left + 0.058, top, 0)
     browse.reload.position.set(left + 0.116, top, 0)
@@ -1019,18 +1052,20 @@ export function createWebXrRuntime(
       extent.max = pageScroll(win).maxY
       extent.readAt = now
     }
-    track.visible = thumb.visible = extent.max > 1
+    track.visible = thumb.visible = extent.max > 1 && !target.preview
     if (!track.visible) return
     const size = unit * target.scale
-    const length = dom.height * size
+    // It ends before the corner begins.
+    const below = CORNER_INSET + (canResize(target) ? CORNER_GAP : 0)
+    const length = Math.max(0.05, dom.height * size - CORNER_INSET - below)
     const share = thumbShare(target)
     const progress = Math.min(1, Math.max(0, win.scrollY / extent.max))
-    track.position.set((dom.width / 2) * size + 0.024, length / 2 + 0.045, 0)
-    track.scale.y = length
+    track.position.set((dom.width / 2) * size + LINE_OFFSET, 0.045 + below + length / 2, 0)
+    setLineLength(track, length)
     thumb.position.copy(track.position)
     thumb.position.y += length * (1 - share) * (0.5 - progress)
     thumb.position.z = 0.001
-    thumb.scale.y = length * share
+    setLineLength(thumb, length * share)
   }
 
   /** Where a ray meets the plane of a scrollbar: 0 at its top, 1 at its bottom. */
@@ -1072,41 +1107,44 @@ export function createWebXrRuntime(
   function startResize(input: Input, target: SceneWindow) {
     const at = onPlane(input, target)
     if (!at || !target.dom || !canResize(target)) return
-    const { width, height } = target.dom
-    target.anchor = { position: target.holder.position.clone(), width, height }
-    // The middle moves meanwhile, the corner at the top left does not.
+    const { dom, holder } = target
+    target.anchor = { position: holder.position.clone(), width: dom.width, height: dom.height }
+    const { width, height } = target.preview ?? dom
     const size = unit * target.scale
-    input.resize = { window: target, x: at.x + (width / 2) * size, y: (height / 2) * size - at.y, width, height, at: 0 }
+    // From the upper left corner, which stays when the page gets its size.
+    input.resize = {
+      window: target, x: at.x + (dom.width / 2) * size, y: (dom.height / 2) * size - at.y, width, height,
+    }
+    target.preview = { width, height, until: null }
   }
 
-  /** `final` when it is let go. */
-  function updateResize(input: Input, final = false) {
+  function updateResize(input: Input) {
     const { resize } = input
     if (!resize) return
     const { window: target } = resize
-    const { dom, frame, limits } = target
+    const { dom, limits } = target
     const at = onPlane(input, target)
-    if (!dom || !frame || !at) return
-    const now = performance.now()
-    if (!final && (dom.isBusy || now - resize.at < RESIZE_INTERVAL)) return
+    if (!dom || !at) return
     const size = unit * target.scale
     const moved = [
       at.x + (dom.width / 2) * size - resize.x, (dom.height / 2) * size - at.y - resize.y,
     ]
     const [width, height] = [resize.width, resize.height].map((before, i) =>
       Math.round(Math.min(limits.max[i]!, Math.max(limits.min[i]!, before + moved[i]! / size)))) as [number, number]
-    if (frame.style.width === `${width}px` && frame.style.height === `${height}px`) return
-    resize.at = now
-    frame.style.width = `${width}px`
-    frame.style.height = `${height}px`
-    dom.resized()
+    target.preview = { width, height, until: null }
   }
 
   function endResize(input: Input) {
     if (!input.resize) return
-    updateResize(input, true)
-    savePlacement(input.resize.window)
+    updateResize(input)
+    const { window: target } = input.resize
     input.resize = null
+    const { dom, frame, preview } = target
+    if (!dom || !frame || !preview) return
+    preview.until = performance.now() + RESIZE_PATIENCE
+    frame.style.width = `${preview.width}px`
+    frame.style.height = `${preview.height}px`
+    dom.resized()
   }
 
   const mainScene = createWindow(mainWindow, '', null)
@@ -1224,7 +1262,11 @@ export function createWebXrRuntime(
   function startGrab(input: Input, target: SceneWindow) {
     // It is carried from where it is now.
     target.anchor = null
-    for (const other of inputs) if (other.resize?.window === target) other.resize = null
+    for (const other of inputs) {
+      if (other.resize?.window !== target) continue
+      other.resize = null
+      target.preview = null
+    }
     const along = input.ray.origin.distanceTo(target.holder.position)
     input.grab = {
       window: target, distance: along,
@@ -1510,13 +1552,17 @@ export function createWebXrRuntime(
       for (const mesh of chromeOf(target)) {
         if (!mesh.visible || mesh === target.scrollbar.thumb) continue
         const [halfWidth, halfHeight] = mesh === target.bar ? [0.115, 0.024]
-          : mesh === target.scrollbar.track ? [0.02, 0.5] : [0.028, 0.03]
+          : mesh === target.scrollbar.track ? [0.019, 0.5]
+            : mesh === target.corner ? [0.021, 0.021] : [0.028, 0.03]
+        // Lines beside the page are held from outside, not from within the page.
+        const aside = mesh === target.scrollbar.track ? 0.01 : mesh === target.corner ? 0.018 : 0
+        const below = mesh === target.corner ? -0.018 : 0
         chromeRay.copy(input.ray).applyMatrix4(inverse.copy(mesh.matrixWorld).invert())
         const t = -chromeRay.origin.z / chromeRay.direction.z
         if (!(t > 0)) continue
         const x = chromeRay.origin.x + chromeRay.direction.x * t
         const y = chromeRay.origin.y + chromeRay.direction.y * t
-        if (Math.abs(x) > halfWidth || Math.abs(y) > halfHeight) continue
+        if (Math.abs(x - aside) > halfWidth || Math.abs(y - below) > halfHeight) continue
         // The scrollbar is scaled, so `t` is no length in the world.
         const along = chromePoint.set(x, y, 0).applyMatrix4(mesh.matrixWorld).distanceTo(input.ray.origin)
         if (!nearest || along < nearest.distance) {
@@ -1794,6 +1840,7 @@ export function createWebXrRuntime(
       .sort((a, b) => b.holder.position.distanceTo(head) - a.holder.position.distanceTo(head))
     byDistance.forEach((target, order) => {
       for (const view of target.dom!.views) view.mesh.renderOrder = order * 1000 + Math.min(view.paintOrder, 998)
+      target.outline.renderOrder = order * 1000 + 998.5
       for (const mesh of chromeOf(target)) mesh.renderOrder = order * 1000 + (mesh === target.scrollbar.thumb ? 999.5 : 999)
     })
 
@@ -1940,7 +1987,7 @@ export function createWebXrRuntime(
       sky.material.dispose()
     })
     attempt(() => visuals.dispose())
-    for (const geometry of [barGeometry, buttonGeometry, scrollbarGeometry, cornerGeometry]) {
+    for (const geometry of [barGeometry, buttonGeometry, cornerGeometry]) {
       attempt(() => geometry.dispose())
     }
     attempt(() => grid.dispose())

@@ -3,7 +3,8 @@
 ## Unreleased
 
 - `useAnimation` and `useEntityAnimation` of `@webspatial/react-sdk/experimental` play during a session.
-- Windows opened by a page can be resized by their lower right corner, within the `resizability` they were given.
+- Windows opened by a page can be resized by their lower right corner, within the `resizability` they were given. An outline follows the hand, and the page is laid out once, when the corner is let go.
+- The scrollbar and the corner of a window form one line and no longer touch.
 - New windows take their size from `xr_spatial_scene` in the web app manifest.
 - `xrOffsetBack`, `xrClientDepth`, `xrInnerDepth` and `xrOuterDepth` have values during a session.
 - `<Model>` can be turned by hand with `stagemode="orbit"`, shows its `poster` until it is loaded, waits with
