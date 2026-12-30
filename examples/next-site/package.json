@@ -10,7 +10,7 @@
     "test:dev": "node scripts/verify-next.mjs dev"
   },
   "dependencies": {
-    "webspatial-compat": "0.1.0",
+    "webspatial-compat": "0.2.0",
     "@webspatial/core-sdk": "^2.0.0",
     "@webspatial/react-sdk": "^2.0.0",
     "next": "^16.5.3",

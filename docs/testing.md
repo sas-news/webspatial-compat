@@ -1,6 +1,6 @@
 # What was tested
 
-As of 2026-12-27.
+As of 2026-12-31.
 
 ## On a headset
 
@@ -15,11 +15,15 @@ One Quest 2 with its standard browser (OculusBrowser 158), using earlier builds 
 | Moving and scaling windows, a second window | |
 | Hand tracking | |
 | Seeing the room | |
+| Text cursor, sliders that follow the hand | |
+| The Next.js sample | |
+| Animations of elements and entities, turning a model by hand | |
+| Resizing a window by its corner | |
 | Typing with the built-in keyboard | The headset's own keyboard delivered no text |
 
 The built-in keyboard was also reported to work in Wolvic.
 
-**Not yet on a headset:** the scrollbar, the demo page, the Next.js sample, memory use, heat, and any other model than the Quest 2.
+**Not yet on a headset:** `loading="lazy"` of `<Model>`, memory use, heat, and any other model than the Quest 2.
 
 **Never:** an actual WebSpatial Runtime. Only its detection was tested, with an imitated user agent.
 

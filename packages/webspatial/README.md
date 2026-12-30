@@ -110,7 +110,7 @@ Elements with `--xr-back` or `--xr-background-material` in their CSS are found b
 | Thumbstick | Scrolls the window pointed at; while holding a window, moves and scales it |
 | Grip, or the bar below a window | Moves the window; the place is remembered |
 | Both grips on one window | Scales the window |
-| Corner at the lower right | Resizes the page, for windows the page has opened |
+| Corner at the lower right | Resizes the page, which is laid out anew when you let go; for windows the page has opened |
 | Scrollbar at the right | Shows the position; drag it, or press beside the thumb to jump |
 | ← → ↻ above | Back, forward, reload |
 | ✕ below | Closes this window; the last one ends the session |
@@ -158,11 +158,14 @@ Style the button with `button.spatial-compat-button { … }`, or leave out `show
 - `onSpatialTap`, `onSpatialDrag*`, `onSpatialRotate*`, `onSpatialMagnify*`
 - `<Model>` and `<Reality>` with primitives, materials, textures, GLB and USDZ models, attachments
 - `initScene` with `window.open`, links, up to six windows
+- `useAnimation` and `useEntityAnimation` of the `/experimental` entry
+- `xrInnerDepth`, `xrOuterDepth`, `xrClientDepth`, `xrOffsetBack`
+- Window sizes from `xr_spatial_scene` of the web app manifest
 - `useMetrics`, `convertCoordinate`, `WebSpatialRuntime.supports()`
 
 Approximated: `--xr-background-material` is a translucent colour without blur.
 
-Missing: `useAnimation` and `useEntityAnimation` (`xr-animation` is ignored), `window.xrInnerDepth`, `xrOffsetBack`, `xrClientDepth`, `xr_main_scene` of the manifest.
+Missing: `xr_main_scene` of the manifest, world scaling, alignment and baseplates of windows, `animation` on `AttachmentEntity`.
 
 ## Limitations
 

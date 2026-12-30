@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-31)
 
 - `useAnimation` and `useEntityAnimation` of `@webspatial/react-sdk/experimental` play during a session.
 - Windows opened by a page can be resized by their lower right corner, within the `resizability` they were given. An outline follows the hand, and the page is laid out once, when the corner is let go.
