@@ -8,7 +8,7 @@ WebXRはあるがWebSpatial Runtimeのないヘッドセットで、[WebSpatial]
 
 WebXRのないブラウザと、公式Runtimeのある機器では何もしません。
 
-> **実験段階です。** ウィンドウ、3D、手の操作、文字入力は1台のQuest 2で動きました。ほかの多くはエミュレータだけの確認で、実際のWebSpatial Runtime上では試していません。npmにはまだ公開していません。
+> **実験段階です。** ウィンドウ、3D、手の操作、文字入力は1台のQuest 2で動きました。ほかの多くはエミュレータだけの確認で、実際のWebSpatial Runtime上では試していません。`npm install webspatial-compat` で入ります。
 
 詳しい資料は英語です: [API互換性](docs/compatibility.md)、[制限](docs/limitations.md)、[仕組み](docs/architecture.md)、[テスト結果](docs/testing.md)
 

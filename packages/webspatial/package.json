@@ -1,8 +1,7 @@
 {
   "name": "webspatial-compat",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Shows WebSpatial sites in space on WebXR headsets without the WebSpatial Runtime",
-  "private": true,
   "license": "MIT",
   "repository": {
     "type": "git",

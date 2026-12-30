@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@fontsource-variable/familjen-grotesk": "^5.2.0",
-    "webspatial-compat": "0.0.0",
+    "webspatial-compat": "0.1.0",
     "@webspatial/core-sdk": "^2.0.0",
     "@webspatial/react-sdk": "^2.0.0",
     "react": "^19.3.1",

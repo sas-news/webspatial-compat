@@ -10,9 +10,13 @@ A WebSpatial site normally falls back to a flat page in such a browser. With thi
 
 Browsers without WebXR, and headsets that have the official Runtime, are left alone.
 
-> **Experimental.** Windows, 3D, hand tracking and typing have worked on one Quest 2. Most other checks ran in an emulator, and none on an actual WebSpatial Runtime. See [what was tested](docs/testing.md) and the [limitations](docs/limitations.md). The package is not on npm yet.
+> **Experimental.** Windows, 3D, hand tracking and typing have worked on one Quest 2. Most other checks ran in an emulator, and none on an actual WebSpatial Runtime. See [what was tested](docs/testing.md) and the [limitations](docs/limitations.md).
 
 ## Quick start
+
+```sh
+npm install webspatial-compat
+```
 
 ```ts
 // vite.config.ts
@@ -29,7 +33,7 @@ import { SpatialCompat } from 'webspatial-compat'
 SpatialCompat.initialize({ fallback: 'webxr', showEnterButton: true })
 ```
 
-The [guide](packages/webspatial/README.md) covers installing from source, Next.js, webpack, the controls and the API.
+The [guide](packages/webspatial/README.md) covers installing, Next.js, webpack, the controls and the API.
 
 ## Documentation
 

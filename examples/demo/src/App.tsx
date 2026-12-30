@@ -196,8 +196,8 @@ export function App() {
             <h2>Add it to a site</h2>
             <Code />
             <p>
-              There are plugins for Next.js and webpack too. It is not on npm yet;{' '}
-              <a href={GUIDE}>the guide</a> explains how to build it from source.
+              There are plugins for Next.js and webpack too;{' '}
+              <a href={GUIDE}>the guide</a> explains how to set them up.
             </p>
           </div>
         </section>

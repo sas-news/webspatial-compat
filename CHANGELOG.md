@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.0 (2026-12-30)
 
-First public version of the source. Not on npm yet.
+First version on npm.
 
 - The package is now called `webspatial-compat`.
 - Links to other sites ask in the scene whether to leave VR and open them. They did nothing before.

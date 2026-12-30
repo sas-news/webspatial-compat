@@ -20,13 +20,10 @@ The page is not turned into one flat picture. Every spatial element becomes a pl
 
 Needs `@webspatial/react-sdk` 1.7+ or 2.x and React 18+. The site must be served over HTTPS or from `localhost`.
 
-**Install.** The package is not on npm yet. Build it from source, then install the file in your project:
+**Install** it next to the SDK:
 
 ```sh
-git clone https://github.com/sas-news/webspatial-compat && cd webspatial-compat
-npm install && npm run build
-npm pack -w webspatial-compat   # writes webspatial-compat-0.0.0.tgz
-cd ../your-site && npm install ../webspatial-compat/webspatial-compat-0.0.0.tgz
+npm install webspatial-compat
 ```
 
 **1. Start it** once, in the browser:
