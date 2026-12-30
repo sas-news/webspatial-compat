@@ -12,6 +12,7 @@ import {
   PMREMGenerator,
   PlaneGeometry,
   Quaternion,
+  RingGeometry,
   Ray,
   Scene,
   SphereGeometry,
@@ -36,6 +37,8 @@ import {
   installFramePump, installNavigation, installPointerCapture, installTextFocus,
 } from './page-hooks'
 import { GPU_LEVELS, PAGE_LEVELS, Quality } from './quality'
+import { loadSceneDefaults } from './scene-defaults'
+import type { SceneDefaults } from './scene-defaults'
 import { POINTS_PER_METER, SCENE_FRAME_ATTRIBUTE, getRegistry, setSessionBridge } from './registry'
 import type {
   EntityNode,
@@ -64,6 +67,10 @@ const MAX_ISSUES = 100
 const MAX_EVENTS = 80
 const MIN_WINDOW_SCALE = 0.4
 const MAX_WINDOW_SCALE = 3
+const MIN_WINDOW_SIZE = [240, 160] as const
+const MAX_WINDOW_SIZE = 2400
+/** Laying out and painting a page anew takes its time. */
+const RESIZE_INTERVAL = 120
 /** Input that closed a system overlay must not reach the page behind it. */
 const RESUME_DELAY = 300
 const DARK_SURROUNDINGS = 0x1c222b
@@ -73,7 +80,7 @@ const LIGHT_SURROUNDINGS = 0xb4bfcb
 const FRAMEBUFFER_SCALE = 1.35
 const CALM_FRAME_RATE = 72
 
-type ChromeAction = 'move' | 'close' | 'surroundings' | 'back' | 'forward' | 'reload' | 'scroll'
+type ChromeAction = 'move' | 'close' | 'surroundings' | 'back' | 'forward' | 'reload' | 'scroll' | 'resize'
 
 let shared: WebGLRenderer | null = null
 
@@ -117,6 +124,12 @@ interface SceneWindow {
   browse: { back: Mesh; forward: Mesh; reload: Mesh }
   /** Beside the window while its page is longer than it. */
   scrollbar: { track: Mesh; thumb: Mesh }
+  /** Changes the size of the page; only where that is possible. */
+  corner: Mesh
+  /** The size it was asked to stay within, in CSS px. */
+  limits: { min: [number, number]; max: [number, number] }
+  /** While the visitor changes its size, its top left corner stays where it is. */
+  anchor: { position: Vector3; width: number; height: number } | null
   /** How far the page scrolls, in CSS px, and when that was read. */
   extent: { max: number; readAt: number }
   /** The page this one was opened from in place, to go back to. */
@@ -187,6 +200,8 @@ interface Input {
   grab: { window: SceneWindow; distance: number; offset: Vector3 } | null
   /** Dragging a scrollbar; `offset` from the point held to the middle of the thumb. */
   slide: { window: SceneWindow; offset: number } | null
+  /** Dragging the corner of a window; `x`, `y`: where on its plane that began. */
+  resize: { window: SceneWindow; x: number; y: number; width: number; height: number; at: number } | null
   /** Between the start of a press and its first end event. */
   pressing: boolean
 }
@@ -346,13 +361,14 @@ export function createWebXrRuntime(
 
   const chromeMaterial = (map: Texture | null = null) =>
     new MeshBasicMaterial({ color: 0x9aa7ba, map, transparent: true, opacity: 0.7 })
-  const chromeOf = ({ bar, button, room, browse, scrollbar }: SceneWindow) =>
+  const chromeOf = ({ bar, button, room, browse, scrollbar, corner }: SceneWindow) =>
     [bar, button, ...(room ? [room] : []), browse.back, browse.forward, browse.reload,
-      scrollbar.track, scrollbar.thumb]
+      scrollbar.track, scrollbar.thumb, corner]
   /** One metre long; scaled to the window. */
   const scrollbarGeometry = new PlaneGeometry(0.012, 1)
   const barGeometry = new PlaneGeometry(0.22, 0.018)
   const buttonGeometry = new CircleGeometry(0.024, 32)
+  const cornerGeometry = new RingGeometry(0.02, 0.028, 24, 1, -Math.PI / 2, Math.PI / 2)
   /** A white disc with the glyph cut out; the material tints it. */
   const icon = (glyph: string) => {
     const canvas = mainWindow.document.createElement('canvas')
@@ -413,7 +429,7 @@ export function createWebXrRuntime(
       pointer: new DomPointer(POINTER_ID_BASE + index, index === 0, report, (field, at) => openKeyboard(field, false, at)),
       layerHit: null, entityHit: null, chromeHit: null, onKeyboard: false, typing: false,
       onKeyboardBar: false, carry: null, notice: null,
-      gesture: null, grab: null, slide: null,
+      gesture: null, grab: null, slide: null, resize: null,
       pressing: false,
     }
   })
@@ -563,6 +579,8 @@ export function createWebXrRuntime(
       releaseCapture()
       releaseNavigation()
     }
+    offerDepths(win, target)
+    getRegistry(win).sceneDefaults = defaults
     setSessionBridge(win, bridge)
   }
 
@@ -577,6 +595,7 @@ export function createWebXrRuntime(
     target.unhook?.()
     target.pump?.restore()
     setSessionBridge(win, null)
+    withdrawDepths(win)
     dom.dispose()
     target.dom = null
   }
@@ -608,6 +627,10 @@ export function createWebXrRuntime(
       mesh.visible = false
       chrome.add(mesh)
     }
+    const corner = new Mesh(cornerGeometry, chromeMaterial())
+    corner.userData.action = 'resize'
+    corner.visible = false
+    chrome.add(corner)
     if (room) {
       room.userData.action = 'surroundings'
       chrome.add(room)
@@ -616,7 +639,9 @@ export function createWebXrRuntime(
     holder.visible = false
     world.add(holder)
     const created: SceneWindow = {
-      holder, chrome, bar, button, room, browse, scrollbar, extent: { max: 0, readAt: -Infinity }, origin: null, ahead: null, dom: null, win, name, frame,
+      holder, chrome, bar, button, room, browse, scrollbar, corner,
+      limits: { min: [...MIN_WINDOW_SIZE], max: [MAX_WINDOW_SIZE, MAX_WINDOW_SIZE] }, anchor: null,
+      extent: { max: 0, readAt: -Infinity }, origin: null, ahead: null, dom: null, win, name, frame,
       depth: 0, placed: false, closed: false, scale: 1, unhook: null, pump: null,
     }
     windows.push(created)
@@ -631,6 +656,7 @@ export function createWebXrRuntime(
     for (const input of inputs) {
       if (input.grab?.window === target) input.grab = null
       if (input.slide?.window === target) input.slide = null
+      if (input.resize?.window === target) input.resize = null
     }
     if (pairGrab?.window === target) pairGrab = null
     target.holder.removeFromParent()
@@ -717,13 +743,55 @@ export function createWebXrRuntime(
     }
   }
 
+  /** `xrInnerDepth` and the like, which exist only where a page is shown in space. */
+  function offerDepths(win: Window, target: SceneWindow) {
+    try {
+      const { HTMLElement } = win as unknown as typeof globalThis
+      const define = (on: object, name: string, get: (this: any) => number | undefined) =>
+        Object.defineProperty(on, name, { get, configurable: true })
+      define(win, 'xrInnerDepth', () => target.depth)
+      define(win, 'xrOuterDepth', () => target.depth)
+      const read = (element: HTMLElement, name: string) =>
+        Number.parseFloat(win.getComputedStyle(element).getPropertyValue(name)) || 0
+      // Only of elements marked as spatial.
+      define(HTMLElement.prototype, 'xrOffsetBack', function (this: HTMLElement) {
+        return getRegistry(win).elements.has(this) ? read(this, '--xr-back') : undefined
+      })
+      define(HTMLElement.prototype, 'xrClientDepth', function (this: HTMLElement) {
+        const meta = getRegistry(win).elements.get(this)
+        if (!meta) return undefined
+        const depth = read(this, '--xr-depth')
+        return depth || (/model|reality/.test(meta.kind) ? Math.min(this.offsetWidth, this.offsetHeight) : 0)
+      })
+    } catch {
+      // A page still on its way; it is offered them again when it is loaded.
+    }
+  }
+
+  function withdrawDepths(win: Window) {
+    const { HTMLElement } = win as unknown as typeof globalThis
+    for (const name of ['xrInnerDepth', 'xrOuterDepth']) delete (win as unknown as Record<string, unknown>)[name]
+    for (const name of ['xrOffsetBack', 'xrClientDepth']) {
+      delete (HTMLElement?.prototype as unknown as Record<string, unknown> | undefined)?.[name]
+    }
+  }
+
+  /** From the manifest of the first page; its scenes belong to the same app. */
+  let defaults: SceneDefaults = {}
+
   function sceneSize(config: SceneConfig | undefined) {
     const volume = config?.type === 'volume'
+    const range = (config?.resizability ?? {}) as Record<string, unknown>
+    const limit = (name: string, usual: number) => Math.min(MAX_WINDOW_SIZE, parseSize(range[name], usual, false))
     const fallback = volume ? [0.94 * POINTS_PER_METER, 0.94 * POINTS_PER_METER] : [1280, 720]
     return {
       width: Math.round(parseSize(config?.defaultSize?.width, fallback[0]!, volume)),
       height: Math.round(parseSize(config?.defaultSize?.height, fallback[1]!, volume)),
       depth: volume ? parseSize(config?.defaultSize?.depth, fallback[0]!, true) : 0,
+      limits: {
+        min: [limit('minWidth', MIN_WINDOW_SIZE[0]), limit('minHeight', MIN_WINDOW_SIZE[1])] as [number, number],
+        max: [limit('maxWidth', MAX_WINDOW_SIZE), limit('maxHeight', MAX_WINDOW_SIZE)] as [number, number],
+      },
     }
   }
 
@@ -755,9 +823,9 @@ export function createWebXrRuntime(
       report('scene-limit', `At most ${MAX_SCENES} scenes can be open`)
       return null
     }
-    const { width, height, depth } = replaces
-      ? { ...viewportSize(mainWindow), depth: replaces.depth }
-      : sceneSize(getRegistry(opener).sceneConfigs.get(name))
+    const { width, height, depth, limits } = replaces
+      ? { ...viewportSize(mainWindow), depth: replaces.depth, limits: replaces.limits }
+      : sceneSize(getRegistry(opener).sceneConfigs.get(name) ?? getRegistry(opener).sceneDefaults.window)
     const doc = mainWindow.document
     const frame = doc.createElement('iframe')
     frame.setAttribute(SCENE_FRAME_ATTRIBUTE, name)
@@ -773,9 +841,11 @@ export function createWebXrRuntime(
     const child = frame.contentWindow!
     const target = createWindow(child, name === '_blank' ? '' : name, frame)
     target.depth = depth
+    target.limits = limits
     // A same-origin first navigation keeps this Window object, so the page sees
     // both from its first script on.
     const prepare = (win: Window) => {
+      offerDepths(win, target)
       try {
         Object.defineProperty(win, 'opener', { value: opener, configurable: true, writable: true })
         win.close = () => {
@@ -865,6 +935,7 @@ export function createWebXrRuntime(
   }
 
   function place(target: SceneWindow) {
+    target.anchor = null
     const saved = savedPlacement(target)
     if (saved) {
       target.holder.position.copy(saved)
@@ -913,6 +984,13 @@ export function createWebXrRuntime(
     holder.visible = !target.closed &&
       (target !== mainScene || primary === mainScene || !primary.dom?.captures)
     const size = unit * target.scale
+    const { anchor, corner } = target
+    if (anchor) {
+      holder.position.set((dom.width - anchor.width) / 2, (anchor.height - dom.height) / 2, 0)
+        .multiplyScalar(size).applyQuaternion(holder.quaternion).add(anchor.position)
+    }
+    corner.visible = canResize(target)
+    corner.position.set((dom.width / 2) * size - 0.01, 0.055, 0)
     dom.root.scale.set(size, -size, size)
     dom.root.position.set((-dom.width / 2) * size, (dom.height / 2) * size, 0)
     chrome.position.set(0, (-dom.height / 2) * size - 0.045, 0.01)
@@ -979,6 +1057,56 @@ export function createWebXrRuntime(
     const share = thumbShare(target)
     const progress = Math.min(1, Math.max(0, (at + offset - share / 2) / (1 - share)))
     target.dom.scrollPage(progress * target.extent.max)
+  }
+
+  /** The page of the browser tab has the size of the tab; volumes have the one they were given. */
+  const canResize = ({ frame, depth }: SceneWindow) => frame !== null && depth === 0
+
+  /** Where a ray meets the plane of a window, in metres from its middle. */
+  function onPlane(input: Input, { holder }: SceneWindow) {
+    chromeRay.copy(input.ray).applyMatrix4(inverse.copy(holder.matrixWorld).invert())
+    const t = -chromeRay.origin.z / chromeRay.direction.z
+    return t > 0 && Number.isFinite(t) ? chromeRay.at(t, new Vector3()) : null
+  }
+
+  function startResize(input: Input, target: SceneWindow) {
+    const at = onPlane(input, target)
+    if (!at || !target.dom || !canResize(target)) return
+    const { width, height } = target.dom
+    target.anchor = { position: target.holder.position.clone(), width, height }
+    // The middle moves meanwhile, the corner at the top left does not.
+    const size = unit * target.scale
+    input.resize = { window: target, x: at.x + (width / 2) * size, y: (height / 2) * size - at.y, width, height, at: 0 }
+  }
+
+  /** `final` when it is let go. */
+  function updateResize(input: Input, final = false) {
+    const { resize } = input
+    if (!resize) return
+    const { window: target } = resize
+    const { dom, frame, limits } = target
+    const at = onPlane(input, target)
+    if (!dom || !frame || !at) return
+    const now = performance.now()
+    if (!final && (dom.isBusy || now - resize.at < RESIZE_INTERVAL)) return
+    const size = unit * target.scale
+    const moved = [
+      at.x + (dom.width / 2) * size - resize.x, (dom.height / 2) * size - at.y - resize.y,
+    ]
+    const [width, height] = [resize.width, resize.height].map((before, i) =>
+      Math.round(Math.min(limits.max[i]!, Math.max(limits.min[i]!, before + moved[i]! / size)))) as [number, number]
+    if (frame.style.width === `${width}px` && frame.style.height === `${height}px`) return
+    resize.at = now
+    frame.style.width = `${width}px`
+    frame.style.height = `${height}px`
+    dom.resized()
+  }
+
+  function endResize(input: Input) {
+    if (!input.resize) return
+    updateResize(input, true)
+    savePlacement(input.resize.window)
+    input.resize = null
   }
 
   const mainScene = createWindow(mainWindow, '', null)
@@ -1094,6 +1222,9 @@ export function createWebXrRuntime(
   }
 
   function startGrab(input: Input, target: SceneWindow) {
+    // It is carried from where it is now.
+    target.anchor = null
+    for (const other of inputs) if (other.resize?.window === target) other.resize = null
     const along = input.ray.origin.distanceTo(target.holder.position)
     input.grab = {
       window: target, distance: along,
@@ -1162,6 +1293,7 @@ export function createWebXrRuntime(
     endDrag(input)
     endGrab(input)
     endCarry(input)
+    endResize(input)
     input.gesture = input.slide = null
     input.layerHit = input.entityHit = input.chromeHit = null
     input.setPressed(false)
@@ -1198,6 +1330,7 @@ export function createWebXrRuntime(
       const { window: target, action } = input.chromeHit
       if (action === 'move') grab(input, target)
       if (action === 'scroll') startSlide(input, target)
+      if (action === 'resize') startResize(input, target)
       return
     }
     const target = gestureTarget(input)
@@ -1234,6 +1367,10 @@ export function createWebXrRuntime(
     input.setPressed(false)
     if (input.slide) {
       input.slide = null
+      return
+    }
+    if (input.resize) {
+      endResize(input)
       return
     }
     if (!interactive()) return
@@ -1330,7 +1467,7 @@ export function createWebXrRuntime(
   let floor = false
 
   function onSqueezeStart(input: Input) {
-    if (!interactive() || input.slide || input.notice) return
+    if (!interactive() || input.slide || input.resize || input.notice) return
     if (input.onKeyboard || input.onKeyboardBar) {
       carryKeyboard(input)
       return
@@ -1688,6 +1825,11 @@ export function createWebXrRuntime(
         showPointer(input, null)
         continue
       }
+      if (input.resize) {
+        updateResize(input)
+        showPointer(input, null)
+        continue
+      }
       if (!input.gesture?.dragging && !pair) pick(input)
       updateGesture(input)
       if ((stickX || stickY) && !input.gesture) {
@@ -1700,13 +1842,17 @@ export function createWebXrRuntime(
     updatePairGrab()
     for (const target of windows) {
       for (const mesh of chromeOf(target)) {
-        const lit = inputs.some(({ chromeHit, grab, slide }) =>
+        const lit = inputs.some(({ chromeHit, grab, slide, resize }) =>
           (slide?.window === target && mesh === target.scrollbar.thumb) ||
+          (resize?.window === target && mesh === target.corner) ||
           (chromeHit?.window === target && chromeHit.action === mesh.userData.action) ||
           grab?.window.bar === mesh)
         const usable = canBrowse(target, mesh.userData.action as ChromeAction)
         ;(mesh.material as MeshBasicMaterial).opacity = !usable || mesh === target.scrollbar.track ? 0.25 : lit ? 1 : 0.7
       }
+    }
+    for (const { win } of windows) {
+      for (const step of [...getRegistry(win).motions]) step()
     }
     content.tick(delta)
     textInput?.poll()
@@ -1794,7 +1940,7 @@ export function createWebXrRuntime(
       sky.material.dispose()
     })
     attempt(() => visuals.dispose())
-    for (const geometry of [barGeometry, buttonGeometry, scrollbarGeometry]) {
+    for (const geometry of [barGeometry, buttonGeometry, scrollbarGeometry, cornerGeometry]) {
       attempt(() => geometry.dispose())
     }
     attempt(() => grid.dispose())
@@ -1825,6 +1971,10 @@ export function createWebXrRuntime(
   }
 
   async function start() {
+    void loadSceneDefaults(mainWindow.document).then(found => {
+      defaults = found
+      for (const { win } of windows) getRegistry(win).sceneDefaults = found
+    })
     const features = (session as unknown as XRSession).enabledFeatures
     floor = !features || Array.from(features).includes('local-floor')
     renderer.xr.setReferenceSpaceType(floor ? 'local-floor' : 'local')

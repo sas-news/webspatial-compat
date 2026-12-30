@@ -116,3 +116,14 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12
 }
 @media (max-width: 420px) { .picker button { padding-right: 8px; gap: 6px; font-size: 1rem; } .picker span { width: 48px; height: 48px; } }
 #debug { margin: 0; padding: 20px; background: #fff; color: #111; font: 14px/1.4 monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.motion-page { padding: 28px max(20px, 4vw); display: grid; gap: 20px; }
+.motions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 28px 40px; align-items: start; }
+.motions section { display: grid; gap: 14px; }
+.mover { width: 320px; }
+.raised { --xr-back: 30px; --xr-depth: 12px; display: grid; gap: 12px; justify-items: start; }
+.room { height: 220px; --xr-depth: 220px; }
+.orbit { margin-bottom: 28px; width: 240px; height: 240px; --xr-depth: 240px; }
+.controls { flex-wrap: wrap; gap: 8px; }
+.controls button { min-height: 44px; padding: 0 14px; }
+.controls output { font-weight: 600; align-self: center; }

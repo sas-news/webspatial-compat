@@ -47,6 +47,10 @@
       "react-server": "./dist/react/index.server.js",
       "default": "./dist/react/index.js"
     },
+    "./react/experimental": {
+      "types": "./dist/react/experimental.d.ts",
+      "default": "./dist/react/experimental.js"
+    },
     "./react/jsx-runtime": {
       "types": "./dist/react/jsx-runtime.d.ts",
       "react-server": "./dist/react/jsx-runtime.server.js",

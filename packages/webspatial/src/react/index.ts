@@ -24,13 +24,17 @@ export const initScene: typeof official.initScene = (name, callback, options) =>
   if (typeof window === 'undefined' || officialRuntimeInCharge()) {
     return official.initScene(name, callback, options)
   }
-  const { sceneConfigs } = getRegistry(window)
+  const { sceneConfigs, sceneDefaults } = getRegistry(window)
   const type = options?.type ?? 'window'
   const previous = sceneConfigs.get(name) ?? {
     type,
-    defaultSize: type === 'volume'
-      ? { width: '0.94m', height: '0.94m', depth: '0.94m' }
-      : { width: 1280, height: 720 },
+    ...sceneDefaults[type],
+    defaultSize: {
+      ...(type === 'volume'
+        ? { width: '0.94m', height: '0.94m', depth: '0.94m' }
+        : { width: 1280, height: 720 }),
+      ...sceneDefaults[type]?.defaultSize,
+    },
   }
   sceneConfigs.set(name, {
     ...callback(previous as Parameters<typeof callback>[0]) as SceneConfig,

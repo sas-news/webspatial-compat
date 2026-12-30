@@ -197,7 +197,8 @@ export function App() {
             <Code />
             <p>
               There are plugins for Next.js (<a href="./next/">see a sample</a>) and webpack too;{' '}
-              <a href={GUIDE}>the guide</a> explains how to set them up.
+              <a href={GUIDE}>the guide</a> explains how to set them up.{' '}
+              Animations, depth and windows of other sizes are on <a href="./motion.html">a page of their own</a>.
             </p>
           </div>
         </section>

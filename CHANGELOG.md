@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- `useAnimation` and `useEntityAnimation` of `@webspatial/react-sdk/experimental` play during a session.
+- Windows opened by a page can be resized by their lower right corner, within the `resizability` they were given.
+- New windows take their size from `xr_spatial_scene` in the web app manifest.
+- `xrOffsetBack`, `xrClientDepth`, `xrInnerDepth` and `xrOuterDepth` have values during a session.
+- `<Model>` can be turned by hand with `stagemode="orbit"`, shows its `poster` until it is loaded, waits with
+  `loading="lazy"`, and tries its other sources when one fails.
+
 ## 0.1.0 (2026-12-30)
 
 First version on npm.

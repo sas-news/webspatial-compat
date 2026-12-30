@@ -49,7 +49,7 @@ async function verify(bundler, port) {
   const site = process.env.SITE_URL ? { url: process.env.SITE_URL, close() {} }
     : dev ? await startDev(bundler, port) : await serve(folder(bundler))
   try {
-    if (dev) for (const path of ['/', '/detail/', '/classic/', '/space/']) await fetch(site.url + path)
+    if (dev) for (const path of ['/', '/detail/', '/classic/', '/space/', '/motion/']) await fetch(site.url + path)
     else if (!process.env.SITE_URL) {
       const html = readFileSync(`${folder(bundler)}/index.html`, 'utf8')
       assert.match(html, /<section id="server" class="card server">/, 'the server markup is not clean')
@@ -92,6 +92,16 @@ async function verify(bundler, port) {
         await enter(page)
         await page.waitForFunction(() => [...document.querySelectorAll('iframe[data-spatial-compat-scene]')]
           .some(f => f.contentDocument.querySelector('#answer')?.textContent === 'spatial version'))
+      }),
+      check(bundler, 'animations of the experimental entry', async page => {
+        await page.goto(`${site.url}/motion/`)
+        assert.match(await text(page, '#flat'), /flat page/)
+        await enter(page)
+        await page.waitForFunction(() => {
+          const frame = document.querySelector('iframe[data-spatial-compat-scene]')
+          return frame?.contentDocument?.querySelector('#state')?.textContent === 'finished' &&
+            /80px/.test(frame.contentDocument.querySelector('#moving').style.transform)
+        })
       }),
       check(bundler, 'without XR: no button, nothing heavy loaded', async page => {
         let loaded = 0

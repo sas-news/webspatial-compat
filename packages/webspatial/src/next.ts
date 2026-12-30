@@ -22,8 +22,13 @@ function fileOf(source: string): string {
  */
 function forTurbopack(given: Config = {}): Config {
   const aliases: Record<string, string> = {}
-  for (const path of ['', '/jsx-runtime', '/jsx-dev-runtime']) {
-    aliases[`#official/react-sdk${path}`] = fileOf(`@webspatial/react-sdk${path}`)
+  for (const path of ['', '/jsx-runtime', '/jsx-dev-runtime', '/experimental']) {
+    try {
+      aliases[`#official/react-sdk${path}`] = fileOf(`@webspatial/react-sdk${path}`)
+    } catch (error) {
+      if (path !== '/experimental') throw error
+      continue // SDK 1.x has none.
+    }
     for (const variant of ['', '/web', '/default']) {
       aliases[`@webspatial/react-sdk${variant}${path}`] = `${PACKAGE}/react${path}`
     }

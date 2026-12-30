@@ -21,7 +21,9 @@ import {
 } from 'three'
 import type { AnimationAction, BufferGeometry, Material, Object3D, Plane, Ray, Texture } from 'three'
 import type { DomScene, LayerView } from './dom-scene'
-import type { EntityNode, RealityStore } from './registry'
+import { placeEntity } from './entity-pose'
+import { getRegistry } from './registry'
+import type { EntityNode, ModelOrbit, RealityStore } from './registry'
 
 export interface EntityHit {
   node: EntityNode
@@ -164,8 +166,14 @@ interface Content {
   hit?(raycaster: Raycaster, within: (point: Vector3) => boolean): { node: EntityNode; point: Vector3; distance: number } | null
 }
 
+const DEGREE = Math.PI / 180
+/** How fast a model let go stands upright again: a swing would take 0.45 s. */
+const SPRING = (2 * Math.PI) / 0.45
+
 /** `<Model>`: one file fitted into the box in front of its element. */
 class ModelContent implements Content {
+  /** All of its sources, and the one that is shown. */
+  private wanted = ''
   private url = ''
   /** Fits the model into its box. */
   private scale = 1
@@ -179,6 +187,9 @@ class ModelContent implements Content {
   private playing = false
   private withdraw: (() => void) | null = null
   private settle: ((loaded: boolean) => void) | null = null
+  private orbit: ModelOrbit | null = null
+  /** Of the pitch, in degrees per second. */
+  private spring = 0
 
   constructor(
     private readonly points: number,
@@ -189,7 +200,8 @@ class ModelContent implements Content {
     private readonly prepare: (textures: Texture[]) => Promise<void>,
   ) {}
 
-  private source(element: Element) {
+  /** In the order in which they are tried. */
+  private sources(element: Element) {
     const direct = element.getAttribute('src')
     const list = [
       ...(direct ? [{ src: direct, type: null as string | null }] : []),
@@ -198,21 +210,34 @@ class ModelContent implements Content {
         type: source.getAttribute('type'),
       })),
     ].filter(entry => entry.src)
-    return (
-      list.find(entry => /gl(b|tf)/i.test(entry.type ?? entry.src)) ?? list[0]
-    )
+    const fast = (entry: { src: string; type: string | null }) => /gl(b|tf)/i.test(entry.type ?? entry.src)
+    return [...list.filter(fast), ...list.filter(entry => !fast(entry))]
   }
 
   update(view: LayerView) {
     const element = view.layer.element!
     if (!this.withdraw) this.withdraw = this.offer(element)
-    const source = this.source(element)
-    if (source && source.src !== this.url) {
-      this.url = source.src
+    this.orbit = view.layer.meta?.model?.orbit ?? null
+    const sources = this.sources(element)
+    const key = sources.map(({ src }) => src).join('\n')
+    const { paint } = view.layer
+    // `loading="lazy"`: once it is within half a window.
+    const near = element.getAttribute('loading') !== 'lazy' || (paint.w > 0 && paint.h > 0)
+    if (key && key !== this.wanted && near) {
+      this.wanted = key
       this.clear()
-      void this.load(source, element, view)
+      this.shows(element, false)
+      void this.loadFirst(sources, key, element, view)
     }
     this.fit(view)
+  }
+
+  /** Tells the page's image whether the poster is still needed. */
+  private shows(element: Element, loaded: boolean) {
+    const registry = getRegistry(element.ownerDocument.defaultView!)
+    if (registry.loaded.has(element) === loaded) return
+    registry.loaded[loaded ? 'add' : 'delete'](element)
+    registry.version += 1
   }
 
   /** The properties of a `ModelRef`, for as long as the model is shown. */
@@ -222,8 +247,9 @@ class ModelContent implements Content {
     const ready = new Promise<boolean>(resolve => { this.settle = resolve })
     const members: PropertyDescriptorMap = {
       entityTransform: {
-        get: () => content.transform ?? new Matrix(),
+        get: () => (content.orbit ? new Matrix(content.orbited().toArray()) : content.transform ?? new Matrix()),
         set(value: DOMMatrixReadOnly) {
+          if (content.orbit) return // It belongs to the hand then.
           content.transform = Matrix.fromMatrix(value)
           content.pose()
         },
@@ -270,46 +296,60 @@ class ModelContent implements Content {
     } else action.paused = true
   }
 
-  private async load(
-    source: { src: string; type: string | null }, element: Element, view: LayerView,
+  private async loadFirst(
+    sources: { src: string; type: string | null }[], key: string, element: Element, view: LayerView,
   ) {
-    const { src } = source
-    const meta = view.layer.meta?.model
     const event = (type: string) =>
       new (element.ownerDocument.defaultView as unknown as typeof globalThis).CustomEvent(type)
-    try {
-      const model = await readModel(absolute(src, view), source.type, () => this.url === src)
-      if (!model) return
-      const { object, animations } = model
-      const { w, h } = view.layer.rect
-      await shrinkTextures(object, Math.max(w, h) > 512 ? 1024 : 512)
-      for (const material of materialsOf(object)) material.clippingPlanes = this.edges
-      if (this.url === src) await this.prepare(texturesOf(object))
-      if (this.url !== src || !view.content) return disposeObject(object)
-      if (needsLight(object)) this.onLit()
-      const box = new Box3().setFromObject(object)
-      box.getSize(this.bounds)
-      object.position.sub(box.getCenter(new Vector3()))
-      this.object = new Group().add(object)
-      view.content.add(this.object)
-      if (animations.length) {
-        this.mixer = new AnimationMixer(object)
-        const action = this.action = this.mixer.clipAction(animations[0])
-        action.setLoop(meta?.loop ? LoopRepeat : LoopOnce, Infinity)
-        action.clampWhenFinished = true
-        action.setEffectiveTimeScale(this.rate)
-        this.mixer.addEventListener('finished', () => { this.playing = false })
-        if (meta?.autoplay || this.playing) this.setPlaying(true)
+    for (const source of sources) {
+      try {
+        if (!await this.load(source, key, view) || this.wanted !== key) return
+        this.url = source.src
+        this.shows(element, true)
+        this.settle?.(true)
+        view.layer.meta?.model?.onLoad?.(event('modelloaded'))
+        return
+      } catch (error) {
+        if (this.wanted !== key) return
+        this.onIssue('model-load-failed', `${source.src}: ${error instanceof Error ? error.message : String(error)}`)
       }
-      this.fit(view)
-      this.settle?.(true)
-      meta?.onLoad?.(event('modelloaded'))
-    } catch (error) {
-      if (this.url !== src) return
-      this.onIssue('model-load-failed', `${src}: ${error instanceof Error ? error.message : String(error)}`)
-      this.settle?.(false)
-      meta?.onError?.(event('modelloadfailed'))
     }
+    this.settle?.(false)
+    view.layer.meta?.model?.onError?.(event('modelloadfailed'))
+  }
+
+  /** False when it is not wanted any more. */
+  private async load(source: { src: string; type: string | null }, key: string, view: LayerView): Promise<boolean> {
+    const { src } = source
+    const meta = view.layer.meta?.model
+    const model = await readModel(absolute(src, view), source.type, () => this.wanted === key)
+    if (!model) return false
+    const { object, animations } = model
+    const { w, h } = view.layer.rect
+    await shrinkTextures(object, Math.max(w, h) > 512 ? 1024 : 512)
+    for (const material of materialsOf(object)) material.clippingPlanes = this.edges
+    if (this.wanted === key) await this.prepare(texturesOf(object))
+    if (this.wanted !== key || !view.content) {
+      disposeObject(object)
+      return false
+    }
+    if (needsLight(object)) this.onLit()
+    const box = new Box3().setFromObject(object)
+    box.getSize(this.bounds)
+    object.position.sub(box.getCenter(new Vector3()))
+    this.object = new Group().add(object)
+    view.content.add(this.object)
+    if (animations.length) {
+      this.mixer = new AnimationMixer(object)
+      const action = this.action = this.mixer.clipAction(animations[0])
+      action.setLoop(meta?.loop ? LoopRepeat : LoopOnce, Infinity)
+      action.clampWhenFinished = true
+      action.setEffectiveTimeScale(this.rate)
+      this.mixer.addEventListener('finished', () => { this.playing = false })
+      if (meta?.autoplay || this.playing) this.setPlaying(true)
+    }
+    this.fit(view)
+    return true
   }
 
   private fit(view: LayerView) {
@@ -332,18 +372,48 @@ class ModelContent implements Content {
     object.matrixAutoUpdate = false
     object.matrix.identity()
     // From the page's space to that of the content and back.
-    if (transform) {
+    if (transform || this.orbit) {
       object.matrix.makeScale(1 / points, -1 / points, 1 / points)
-        .multiply(new Matrix4().fromArray(transform.toFloat64Array()))
+        .multiply(this.orbited())
         .multiply(new Matrix4().makeScale(points, -points, points))
     }
     object.matrix.multiply(new Matrix4().makeScale(scale, scale, scale))
     object.matrixWorldNeedsUpdate = true
   }
 
+  /** The page's transform with the turning by hand on top, around the model's own place. */
+  private orbited(): Matrix4 {
+    const { transform, orbit } = this
+    const matrix = new Matrix4()
+    if (transform) matrix.fromArray(transform.toFloat64Array())
+    if (!orbit) return matrix
+    const at = new Vector3().setFromMatrixPosition(matrix)
+    return matrix.setPosition(0, 0, 0)
+      .premultiply(new Matrix4().makeRotationX(orbit.pitch * DEGREE))
+      .premultiply(new Matrix4().makeRotationY(orbit.yaw * DEGREE))
+      .setPosition(at)
+  }
+
   tick(delta: number) {
     this.mixer?.update(delta)
+    const { orbit } = this
+    if (!orbit) return
+    if (orbit.held) this.spring = 0
+    else if (orbit.pitch !== 0 || this.spring !== 0) {
+      // Small steps, so that a long frame does not throw it off.
+      for (let left = Math.min(delta, 0.1); left > 0; left -= 0.005) {
+        const step = Math.min(left, 0.005)
+        this.spring += (-SPRING * SPRING * orbit.pitch - 1.4 * SPRING * this.spring) * step
+        orbit.pitch += this.spring * step
+      }
+      if (Math.abs(orbit.pitch) < 0.05 && Math.abs(this.spring) < 0.5) orbit.pitch = this.spring = 0
+    }
+    const turned = `${orbit.yaw},${orbit.pitch}`
+    if (turned === this.turned) return
+    this.turned = turned
+    this.pose()
   }
+  private turned = '0,0'
 
   private clear() {
     this.mixer?.stopAllAction()
@@ -356,7 +426,7 @@ class ModelContent implements Content {
   }
 
   dispose() {
-    this.url = ''
+    this.wanted = this.url = ''
     this.clear()
     this.withdraw?.()
     this.withdraw = null
@@ -386,7 +456,6 @@ function roundedRect(w: number, h: number, radius: number): Shape {
 }
 
 const DEFAULT_SIZE = 0.1
-const DEGREE = Math.PI / 180
 
 function geometryFor(node: EntityNode): BufferGeometry | null {
   const p = node.props
@@ -559,16 +628,7 @@ class RealityContent implements Content {
     }
     const p = node.props
     const { object } = mounted
-    const vector = (value: any, fallback: number) =>
-      Array.isArray(value)
-        ? [value[0] ?? fallback, value[1] ?? fallback, value[2] ?? fallback]
-        : [value?.x ?? fallback, value?.y ?? fallback, value?.z ?? fallback]
-    object.position.fromArray(vector(p.position, 0))
-    const [rx, ry, rz] = vector(p.rotation, 0)
-    // The SDK hands these to DOMMatrix.rotate(): degrees, around x first. Some of
-    // its texts say radians, but no released version does that.
-    object.rotation.set(rx * DEGREE, ry * DEGREE, rz * DEGREE, 'ZYX')
-    object.scale.fromArray(vector(p.scale, 1))
+    placeEntity(node)
     object.visible = p.visible !== false
 
     const model = node.type === 'model' ? this.models.get(p.model)?.model : null

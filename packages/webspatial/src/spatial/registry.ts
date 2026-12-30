@@ -47,6 +47,15 @@ export interface ModelMeta {
   loop?: boolean
   onLoad?: (event: any) => void
   onError?: (event: any) => void
+  /** `stagemode="orbit"`: how far it is being turned by hand. */
+  orbit?: ModelOrbit
+}
+
+/** Degrees; `pitch` goes back to 0 when the model is let go. */
+export interface ModelOrbit {
+  yaw: number
+  pitch: number
+  held: boolean
 }
 
 /** CSS px, the "points" of WebSpatial, in a metre of 3D content. */
@@ -61,8 +70,17 @@ export interface EntityNode {
   events: SpatialEventHandlers
   options?: SpatialEventOptions
   ref: unknown
+  /** Where an animation has put it, instead of its props. */
+  pose?: EntityPose | null
   /** Owned by the runtime while a session is active (a Three Object3D). */
   object?: any
+}
+
+export interface EntityPose {
+  position: Vec3
+  /** Degrees, around x first. */
+  rotation: Vec3
+  scale: Vec3
 }
 
 export interface RealityStore {
@@ -109,6 +127,14 @@ export interface SpatialRegistry {
   sceneConfigs: Map<string, SceneConfig>
   session: SessionBridge | null
   listeners: Set<() => void>
+  /** Steps of running animations, called for every frame of a session. */
+  motions: Set<() => void>
+  /** Opacity of animated elements. It is applied to their planes, not painted. */
+  fades: WeakMap<Element, number>
+  /** `<Model>` elements whose file is shown, so that their poster is not. */
+  loaded: WeakSet<Element>
+  /** Sizes from the web app manifest. */
+  sceneDefaults: { window?: SceneConfig; volume?: SceneConfig }
   /** The page was told that it is not spatial, so it may be showing a flat version. */
   toldFlat: boolean
   /** Bumped whenever element metadata changes, so the runtime re-reads it. */
@@ -126,6 +152,10 @@ export function getRegistry(target: object): SpatialRegistry {
     sceneConfigs: new Map(),
     session: null,
     listeners: new Set(),
+    motions: new Set(),
+    fades: new WeakMap(),
+    loaded: new WeakSet(),
+    sceneDefaults: {},
     toldFlat: false,
     version: 0,
   }

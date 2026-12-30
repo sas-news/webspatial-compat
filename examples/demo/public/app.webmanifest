@@ -1,0 +1,10 @@
+{
+  "name": "Mineral cabinet",
+  "start_url": "./",
+  "display": "standalone",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }],
+  "xr_spatial_scene": {
+    "default_size": { "width": 620, "height": 460 },
+    "resizability": { "min_width": 360, "min_height": 300, "max_width": 1100, "max_height": 900 }
+  }
+}

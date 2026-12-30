@@ -50,6 +50,7 @@ uniform vec2 size;
 uniform vec4 part;
 uniform vec4 radii;
 uniform vec4 backplate;
+uniform float fade;
 varying vec2 vUv;
 float roundedBox(vec2 p, vec2 halfSize, vec4 r) {
   float corner = p.x < 0.0 ? (p.y < 0.0 ? r.x : r.w) : (p.y < 0.0 ? r.y : r.z);
@@ -65,7 +66,7 @@ void main() {
   vec4 color = texture2D(map, at, -0.5) * hasMap * step(off.x + off.y, 0.5);
   float edge = roundedBox(part.xy + vUv * part.zw - size * 0.5, size * 0.5, radii);
   float inside = 1.0 - smoothstep(-fwidth(edge), fwidth(edge), edge);
-  color = (color + backplate * (1.0 - color.a)) * inside;
+  color = (color + backplate * (1.0 - color.a)) * inside * fade;
   if (color.a < 0.004) discard;
   gl_FragColor = color;
 }`
@@ -287,6 +288,20 @@ export class DomScene {
   invalidate() {
     this.dirty = true
   }
+
+  /** Its frame has another size; tells the page if the browser does not do so soon. */
+  resized() {
+    this.dirty = true
+    const { win } = this
+    clearTimeout(this.resizing)
+    this.resizing = setTimeout(() => {
+      win.removeEventListener('resize', told)
+      if (!this.disposed) win.dispatchEvent(new (win as unknown as typeof globalThis).Event('resize'))
+    }, 200)
+    const told = () => clearTimeout(this.resizing)
+    win.addEventListener('resize', told, { once: true })
+  }
+  private resizing: ReturnType<typeof setTimeout> | undefined
 
   /**
    * Shows a scrolled element at once, and tells the page about it if the browser
@@ -581,6 +596,14 @@ export class DomScene {
     return marks.map((mark, i) => ({ ...mark, offset: offsets[i]! }))
   }
 
+  /** Opacity by animations, also of the planes it is on. */
+  private fadeOf(layer: Layer): number {
+    const { fades } = getRegistry(this.win)
+    let fade = 1
+    for (let on: Layer | null = layer; on; on = on.parent) fade *= (on.element && fades.get(on.element)) ?? 1
+    return fade
+  }
+
   /** Shows the part of a plane that is within the window. */
   private show(view: LayerView) {
     const { layer, mesh, content } = view
@@ -594,6 +617,9 @@ export class DomScene {
         : rect
       content.visible = overlaps(rect, near)
     }
+    const fade = this.fadeOf(layer)
+    uniforms.fade!.value = fade
+    if (content && fade === 0) content.visible = false
     if (!mesh.visible) return
     mesh.position.set(
       clip.x - rect.x + clip.w / 2,
@@ -778,6 +804,7 @@ export class DomScene {
         part: { value: new Vector4(0, 0, 1, 1) },
         radii: { value: new Vector4() },
         backplate: { value: new Vector4() },
+        fade: { value: 1 },
       },
       transparent: true,
       clipping: true,

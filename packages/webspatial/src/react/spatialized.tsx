@@ -21,6 +21,12 @@ import type {
 export const useIsomorphicLayoutEffect =
   typeof window === 'undefined' ? useEffect : useLayoutEffect
 
+/** What `useAnimation` returns for the `xr-animation` prop. */
+export interface ElementAnimation {
+  attach?(element: HTMLElement): void
+  detach?(element: HTMLElement): void
+}
+
 /** Props the official fallback removes before they would reach the DOM. */
 const SPATIAL_ONLY_PROPS = new Set<string>([
   ...SPATIAL_EVENT_NAMES,
@@ -42,6 +48,7 @@ export function splitSpatialProps(props: Record<string, unknown>) {
     events,
     rest,
     options: props.spatialEventOptions as SpatialEventOptions | undefined,
+    animation: props['xr-animation'] as ElementAnimation | undefined,
   }
 }
 
@@ -54,6 +61,7 @@ function assignRef<T>(ref: Ref<T> | undefined, value: T | null): (() => void) | 
 export function useSpatialRegistration(
   ref: ForwardedRef<any>,
   meta: SpatialElementMeta,
+  animation?: ElementAnimation,
 ) {
   const node = useRef<Element | null>(null)
   const latest = useRef(meta)
@@ -92,6 +100,12 @@ export function useSpatialRegistration(
       getRegistry(window).elements.set(node.current, meta)
     }
   })
+  useIsomorphicLayoutEffect(() => {
+    const element = node.current as HTMLElement | null
+    if (element?.nodeType !== 1 || !animation?.attach) return
+    animation.attach(element)
+    return () => animation.detach?.(element)
+  }, [animation, setNode])
   return setNode
 }
 
@@ -129,8 +143,8 @@ export function withSpatialRegistration(type: ElementType): ElementType {
     Boolean((type as { prototype?: { isReactComponent?: unknown } }).prototype?.isReactComponent)
   const Wrapper = forwardRef<unknown, Record<string, unknown>>(
     function SpatialCompatElement(props, ref) {
-      const { events, options, rest } = splitSpatialProps(props)
-      const setNode = useSpatialRegistration(ref, { kind: 'element', events, options })
+      const { events, options, rest, animation } = splitSpatialProps(props)
+      const setNode = useSpatialRegistration(ref, { kind: 'element', events, options }, animation)
       delete rest.component
       return createElement(type, acceptsRef ? { ...rest, ref: setNode } : rest)
     },

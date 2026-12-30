@@ -12,7 +12,7 @@
 ## Different from the official Runtime
 
 - Planes and 3D are cut at the window edges a page scrolls past. The official Runtime lets them float on outside.
-- Scaling a window changes its size in space, not the width of its layout.
+- Windows that a page opens can be resized by their lower right corner, and so can pages opened again as their spatial version. The page of the browser tab itself keeps the size of the tab; gripping it with both hands only scales it.
 - Events have `isTrusted: false`. Fullscreen, the clipboard and file pickers may refuse them.
 - `<select>` steps through its options.
 - Text fields receive focus, key and input events but not the real focus. Rich text editors may not work.

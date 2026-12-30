@@ -110,6 +110,7 @@ Elements with `--xr-back` or `--xr-background-material` in their CSS are found b
 | Thumbstick | Scrolls the window pointed at; while holding a window, moves and scales it |
 | Grip, or the bar below a window | Moves the window; the place is remembered |
 | Both grips on one window | Scales the window |
+| Corner at the lower right | Resizes the page, for windows the page has opened |
 | Scrollbar at the right | Shows the position; drag it, or press beside the thumb to jump |
 | ← → ↻ above | Back, forward, reload |
 | ✕ below | Closes this window; the last one ends the session |

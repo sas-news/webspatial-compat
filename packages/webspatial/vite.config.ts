@@ -21,7 +21,7 @@ export default defineConfig({
         'react/jsx-dev-runtime': new URL('./src/react/jsx-dev-runtime.ts', import.meta.url)
           .pathname,
         ...Object.fromEntries(
-          ['react/client', 'react/index.server', 'react/jsx-runtime.server', 'react/jsx-dev-runtime.server',
+          ['react/client', 'react/experimental', 'react/index.server', 'react/jsx-runtime.server', 'react/jsx-dev-runtime.server',
             'webpack', 'next', 'next-loader']
             .map(name => [name, new URL(`./src/${name}.ts`, import.meta.url).pathname]),
         ),

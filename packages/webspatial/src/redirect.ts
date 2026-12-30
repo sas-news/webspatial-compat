@@ -1,5 +1,5 @@
 /** SDK 1.x has its own build plugins, which point imports at `/web` or `/default`. */
-const OFFICIAL = /^@webspatial\/react-sdk(?:\/(?:web|default))?(\/jsx-(?:dev-)?runtime)?$/
+const OFFICIAL = /^@webspatial\/react-sdk(?:\/(?:web|default))?(\/jsx-(?:dev-)?runtime|\/experimental)?$/
 
 /**
  * Where an import of the official SDK goes instead, as a path within this

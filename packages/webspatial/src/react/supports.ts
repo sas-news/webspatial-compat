@@ -15,16 +15,17 @@ const SUPPORTED: Record<string, readonly string[]> = {
     '-xr-background-material', '-xr-back', '-xr-depth', '-xr-transform',
     'SpatialTapEvent', 'SpatialDragStartEvent', 'SpatialDragEvent', 'SpatialDragEndEvent',
     'SpatialRotateEndEvent', 'SpatialMagnifyEvent', 'SpatialMagnifyEndEvent',
-    'useMetrics', 'convertCoordinate', 'initScene',
+    'useMetrics', 'convertCoordinate', 'initScene', 'useAnimation', 'useEntityAnimation',
+    'xrClientDepth', 'xrOffsetBack', 'xrInnerDepth', 'xrOuterDepth',
   ].map(name => [name, []])),
   Model: [
     'autoplay', 'loop', 'source', 'ready', 'currentSrc', 'entityTransform', 'paused', 'duration',
-    'playbackRate', 'play', 'pause', 'currentTime',
+    'playbackRate', 'play', 'pause', 'currentTime', 'stagemode', 'poster', 'loading',
   ],
   Material: ['unlit'],
   AttachmentEntity: ['placement'],
   SpatialRotateEvent: ['constrainedToAxis'],
-  WindowScene: ['defaultSize'],
+  WindowScene: ['defaultSize', 'resizability'],
   VolumeScene: ['defaultSize'],
 }
 

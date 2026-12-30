@@ -109,9 +109,11 @@ export function escapeXml(value: string): string {
 /** Inline style that affects pixels, leaving out what only moves a plane. */
 export function paintedInlineStyle(element: Element): string {
   const { style } = element as HTMLElement
+  const win = element.ownerDocument.defaultView
+  const fades = win && getRegistry(win).fades
   let text = ''
   for (const property of Array.from(style ?? [])) {
-    if (MOVING_PROPERTIES.has(property)) continue
+    if (MOVING_PROPERTIES.has(property) || (property === 'opacity' && fades?.has(element))) continue
     text += `${property}:${style.getPropertyValue(property)};`
   }
   return text
@@ -485,7 +487,7 @@ export class DocumentSnapshotter {
         for (const property of Array.from(inlineStyle)) {
           // Not shown: its pictures would only make every image of the page larger.
           if (hidden && property !== 'display') continue
-          if (isLayer && SPATIAL_PROPERTIES.has(property)) continue
+          if (isLayer && (SPATIAL_PROPERTIES.has(property) || (property === 'opacity' && registry.fades.has(element)))) continue
           if (moving?.has(property)) continue
           const value = inlineStyle.getPropertyValue(property)
           const priority = inlineStyle.getPropertyPriority(property)
@@ -510,7 +512,11 @@ export class DocumentSnapshotter {
         )
       }
       // The page itself never shows them.
-      if (isLayer && meta?.kind === 'attachment') inline.push('opacity:1!important')
+      if (isLayer && (meta?.kind === 'attachment' || registry.fades.has(element))) inline.push('opacity:1!important')
+      const poster = isLayer && meta?.kind === 'model' && !registry.loaded.has(element) && element.getAttribute('poster')
+      if (poster) {
+        inline.push(`background:url("${resources.css(absoluteUrl(poster, doc.baseURI))}") center / contain no-repeat!important`)
+      }
       if (shift) inline.push(`translate:${-shift.x}px ${-shift.y}px`)
 
       if (element === focused && focused !== doc.body) {

@@ -13,6 +13,23 @@ if (shots) mkdirSync(shots, { recursive: true })
 const shot = (page, name) => (shots ? screenshot(page, `${shots}/${name}.png`) : undefined)
 const turn = page => page.inputValue('#turn').then(Number)
 
+/** The page asks whether it is in space, so its spatial version is opened as a scene. */
+async function enterMotion(page) {
+  await enter(page)
+  await page.waitForFunction(() => window.compat.getScenes()[1]?.visible, null, { timeout: 20000 })
+  await settle(page, 10)
+}
+
+const documentOf = `index => {
+  const state = window.compat.getScenes()[index]
+  return [...document.querySelectorAll('iframe[data-spatial-compat-scene]')]
+    .map(frame => frame.contentDocument).find(doc => doc?.location.href === state?.url)
+}`
+const inScene = (page, index, read, argument) =>
+  page.evaluate(`(${read})((${documentOf})(${index}), ${JSON.stringify(argument) ?? 'undefined'})`)
+const inSceneWait = (page, index, test) =>
+  page.waitForFunction(`(() => { const doc = (${documentOf})(${index}); return doc ? (${test})(doc) : false })()`, null, { timeout: 20000 })
+
 const checks = {
   async 'flat page: no button, no 3D code, specimen can be turned'({ page }) {
     const loaded = []
@@ -71,6 +88,126 @@ const checks = {
     await page.evaluate(() => window.compat.end())
     await page.waitForFunction(() => !('spatial' in document.documentElement.dataset))
     assert.equal(await page.locator('.still').isVisible(), true)
+  },
+
+  async 'space: elements and entities are animated, and a model is turned by hand'({ page }) {
+    await page.goto(new URL('motion.html', `${site.url}/`).href)
+    assert.equal(await page.evaluate(() => 'xrInnerDepth' in window), false)
+    await enterMotion(page)
+    const read = selector => inScene(page, 1, (doc, s) => doc.querySelector(s)?.textContent, selector)
+    const at = () => inScene(page, 1, doc => {
+      const { transform, opacity } = doc.defaultView.getComputedStyle(doc.querySelector('#moving'))
+      const m = new DOMMatrix(transform === 'none' ? '' : transform)
+      return { x: m.m41, z: m.m43, opacity: Number(opacity) }
+    })
+    assert.equal(await read('#depths'), 'back 30, depth 12, window 0')
+    assert.equal(await read('#box-state'), 'running')
+    assert.equal(await read('#card-state'), 'idle')
+    await shot(page, 'motion-before')
+
+    await click(page, '#card-play', { scene: 1 })
+    await inSceneWait(page, 1, doc => /^(running|finished)$/.test(doc.querySelector('#card-state').textContent))
+    await inSceneWait(page, 1, doc => doc.querySelector('#ended').textContent === 'arrived at 120')
+    assert.equal(await read('#card-state'), 'finished')
+    const end = await at()
+    assert.ok(Math.abs(end.x - 120) < 0.1 && Math.abs(end.z - 40) < 0.1 && end.opacity === 1, JSON.stringify(end))
+    // From the middle on, held there: half seen, in front, and turned.
+    await click(page, '#card-reset', { scene: 1 })
+    assert.equal((await at()).x, 0)
+    // Told of every step: on a busy computer it would be over before a look at it.
+    await inScene(page, 1, doc => {
+      const card = doc.querySelector('#moving')
+      const watch = new MutationObserver(() => {
+        if (Number(card.style.opacity) > 0.8) return
+        watch.disconnect()
+        doc.querySelector('#card-pause').click()
+      })
+      watch.observe(card, { attributes: true, attributeFilter: ['style'] })
+    })
+    await click(page, '#card-play', { scene: 1 })
+    await inSceneWait(page, 1, doc => doc.querySelector('#card-state').textContent === 'paused')
+    const held = await at()
+    assert.ok(held.opacity < 1 && held.z > 20, JSON.stringify(held))
+    await settle(page, 10)
+    assert.deepEqual(await at(), held)
+    await shot(page, 'motion-paused')
+    await click(page, '#box-stop', { scene: 1 })
+    assert.equal(await read('#box-state'), 'idle')
+
+    // The model turns with the hand, and stands upright again afterwards.
+    await inSceneWait(page, 1, doc => doc.querySelector('#orbit').currentSrc)
+    const turned = () => inScene(page, 1, doc => {
+      const m = doc.querySelector('#orbit').entityTransform
+      return [Math.atan2(-m.m13, m.m11), m.m23].map(value => Math.round(value * 100) / 100 + 0)
+    })
+    assert.deepEqual(await turned(), [0, 0])
+    await aim(page, '#orbit', { scene: 1, lift: 0 })
+    await settle(page, 3)
+    await trigger(page, 1)
+    await settle(page, 2)
+    for (let i = 0; i < 4; i += 1) {
+      await page.evaluate(() => {
+        const { position } = window.xrDevice.controllers.right
+        position.set(position.x + 0.02, position.y - 0.012, position.z)
+      })
+      await settle(page, 2)
+    }
+    const dragged = await turned()
+    assert.ok(dragged.every(value => Math.abs(value) > 0.2), String(dragged))
+    await shot(page, 'motion-turned')
+    await trigger(page, 0)
+    await inSceneWait(page, 1, doc => Math.abs(doc.querySelector('#orbit').entityTransform.m23) < 0.01)
+    assert.ok(Math.abs((await turned())[0] - dragged[0]) < 0.02)
+
+    await page.evaluate(() => window.compat.end())
+    await page.waitForFunction(() => window.compat.getState().status !== 'active')
+    assert.equal(await page.evaluate(() => 'xrInnerDepth' in window || 'xrOffsetBack' in HTMLElement.prototype), false)
+  },
+
+  async 'space: a window opens as large as the manifest says and is resized by its corner'({ page }) {
+    await page.goto(new URL('motion.html', `${site.url}/`).href)
+    await enterMotion(page)
+    await click(page, '#open', { scene: 1 })
+    await page.waitForFunction(() => window.compat.getScenes()[2]?.visible, null, { timeout: 15000 })
+    const size = () => inScene(page, 2, ({ defaultView: { innerWidth, innerHeight } }) => [innerWidth, innerHeight])
+    assert.deepEqual(await size(), [620, 460])
+    const unit = 1.6 / 1360
+    /** The hand in front of a point of the window's plane, in metres from its middle as it was at first. */
+    const [px, py, pz] = await page.evaluate(() => window.compat.getScenes()[2].position)
+    const yaw = Math.atan2(-px, -pz)
+    const point = (x, y) => page.evaluate(([x, y, z, yaw]) => {
+      const controller = window.xrDevice.controllers.right
+      controller.position.set(x, y, z)
+      controller.quaternion.set(0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2))
+    }, [px + x * Math.cos(yaw) + 0.25 * Math.sin(yaw), py + y, pz - x * Math.sin(yaw) + 0.25 * Math.cos(yaw), yaw])
+    const corner = [310 * unit + 0.006, -230 * unit - 0.006]
+    await point(...corner)
+    await settle(page, 4)
+    await trigger(page, 1)
+    await settle(page, 2)
+    await point(corner[0] + 100 * unit, corner[1] - 80 * unit)
+    await settle(page, 12)
+    await trigger(page, 0)
+    await settle(page, 12)
+    const [width, height] = await size()
+    assert.ok(Math.abs(width - 720) < 4 && Math.abs(height - 540) < 4, `${width} x ${height}`)
+    // Its upper left corner has stayed.
+    const moved = await page.evaluate(() => window.compat.getScenes()[2].position)
+    const along = (moved[0] - px) * Math.cos(yaw) - (moved[2] - pz) * Math.sin(yaw)
+    assert.ok(Math.abs(along - ((width - 620) / 2) * unit) < 0.003, `moved ${along} m to the side`)
+    assert.ok(Math.abs(moved[1] - py + ((height - 460) / 2) * unit) < 0.003, `moved ${moved[1] - py} m up`)
+    await shot(page, 'resized')
+    // Not beyond what the page allows.
+    const grip = [corner[0] + (width - 620) * unit, corner[1] - (height - 460) * unit]
+    await point(...grip)
+    await settle(page, 4)
+    await trigger(page, 1)
+    await settle(page, 2)
+    await point(grip[0] - 700 * unit, grip[1] + 500 * unit)
+    await settle(page, 12)
+    await trigger(page, 0)
+    await settle(page, 12)
+    assert.deepEqual(await size(), [360, 300])
   },
 
   async 'space: a label written in a second window appears in the first'({ page }) {

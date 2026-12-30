@@ -14,7 +14,7 @@ import type { ComponentType, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import * as official from '@webspatial/react-sdk'
 import { POINTS_PER_METER, getRegistry } from '../spatial/registry'
-import type { EntityNode, RealityStore, Vec3 } from '../spatial/registry'
+import type { EntityNode, ModelOrbit, RealityStore, SpatialEventHandlers, Vec3 } from '../spatial/registry'
 import { officialRuntimeInCharge } from './detect'
 import { markPrimitive } from './jsx-shared'
 import {
@@ -47,14 +47,14 @@ function choose<P>(name: string, original: unknown, Fallback: ComponentType<any>
 
 const RealityFallback = forwardRef<any, Record<string, any>>(
   function RealityFallback(props, ref) {
-    const { events, options, rest } = splitSpatialProps(props)
+    const { events, options, rest, animation } = splitSpatialProps(props)
     const [store] = useState(createStore)
     const active = useSpatialSession()
     const nested = useContext(InsideAttachment)
     const { children, 'enable-xr': _marker, ...div } = rest
     const setNode = useSpatialRegistration(ref, {
       kind: 'reality', events, options, reality: store,
-    })
+    }, animation)
     if (nested) {
       console.warn('[spatial-compat] <Reality> cannot be used inside <AttachmentAsset>.')
       return null
@@ -71,18 +71,43 @@ const RealityFallback = forwardRef<any, Record<string, any>>(
   },
 )
 
+const DEGREES_PER_PX = 0.5
+const MAX_PITCH = 100
+
+/** Turns a model by dragging it. */
+function orbitEvents(orbit: ModelOrbit): SpatialEventHandlers {
+  let yaw = 0
+  return {
+    onSpatialDragStart() {
+      ;({ yaw } = orbit)
+      orbit.held = true
+    },
+    onSpatialDrag({ translationX, translationY }: { translationX: number; translationY: number }) {
+      orbit.yaw = yaw + translationX * DEGREES_PER_PX
+      orbit.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, -translationY * DEGREES_PER_PX))
+    },
+    onSpatialDragEnd() {
+      orbit.held = false
+    },
+  }
+}
+
 const ModelFallback = forwardRef<any, Record<string, any>>(
   function ModelFallback(props, ref) {
-    const { events, options, rest } = splitSpatialProps(props)
+    const { events, options, rest, animation } = splitSpatialProps(props)
     const active = useSpatialSession()
+    const orbit = useRef<ModelOrbit>({ yaw: 0, pitch: 0, held: false }).current
+    const orbits = rest.stagemode === 'orbit'
     const { 'enable-xr': marker, onLoad, onError, ...model } = rest as Record<string, any>
     const setNode = useSpatialRegistration(ref, {
-      kind: 'model', events, options,
+      // As in the official Runtime, turning it leaves no gestures for the page.
+      kind: 'model', events: orbits ? orbitEvents(orbit) : events, options,
       model: {
         autoplay: Boolean(model.autoplay ?? model.autoPlay),
         loop: Boolean(model.loop), onLoad, onError,
+        ...(orbits ? { orbit } : {}),
       },
-    })
+    }, animation)
     void marker
     // Browsers without <model> treat it as an inline element without a box; give
     // it the standard one, but only while it is being shown in space.
@@ -121,9 +146,16 @@ function useEntityNode(
   }, [store, parent, node])
 }
 
+/** What `useEntityAnimation` returns for the `animation` prop. */
+interface EntityAnimation {
+  attach?(node: EntityNode): void
+  detach?(node: EntityNode): void
+  propsChanged?(): void
+}
+
 function entity(name: string, type: EntityNode['type'], original: unknown) {
   const Fallback = forwardRef<unknown, Record<string, any>>(
-    function EntityFallback({ children, ...props }, ref) {
+    function EntityFallback({ children, animation, ...props }, ref) {
       const store = useContext(StoreContext)
       const parent = useContext(ParentContext)
       const { events, options, rest } = splitSpatialProps(props)
@@ -139,7 +171,14 @@ function entity(name: string, type: EntityNode['type'], original: unknown) {
         node.props = rest
         node.events = events
         node.options = options
+        ;(animation as EntityAnimation | undefined)?.propsChanged?.()
       })
+      useIsomorphicLayoutEffect(() => {
+        const motion = animation as EntityAnimation | undefined
+        if (!store || !motion?.attach) return
+        motion.attach(node)
+        return () => motion.detach?.(node)
+      }, [store, node, animation])
       return store
         ? <ParentContext.Provider value={node}>{children}</ParentContext.Provider>
         : null
